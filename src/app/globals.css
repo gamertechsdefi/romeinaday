@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+:root {
+  --parchment: #f3e9d2;
+  --parchment-deep: #e8d9b5;
+  --card: #fbf5e6;
+  --ink: #2b2118;
+  --ink-soft: #6b5a45;
+  --line: #d4c29b;
+  --terracotta: #b5532c;
+  --gold: #c9a227;
+  --display: var(--font-cinzel), "Times New Roman", serif;
+  --sans: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+@theme inline {
+  --font-sans: var(--sans);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at top, #fbf3df 0%, transparent 60%),
+    var(--parchment);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  font-weight: 700;
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+:focus-visible {
+  outline: 2px solid var(--terracotta);
+  outline-offset: 2px;
+}
