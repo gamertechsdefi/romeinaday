@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cinzel, Geist } from "next/font/google";
 import "./globals.css";
 
@@ -17,6 +17,10 @@ export const metadata: Metadata = {
   title: "Roma · Urbs Aeterna",
   description:
     "Rome wasn't built in a day. Explore the city as it stood around AD 320: the seven hills, the Tiber, the Forum and the Colosseum, in 3D.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#e8d9b5",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

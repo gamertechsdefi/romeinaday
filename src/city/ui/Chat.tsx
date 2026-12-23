@@ -54,12 +54,20 @@ export default function Chat() {
     : lines.filter((l) => Date.now() - l.at < SHOWN_FOR).slice(-5);
 
   return (
-    <div className="pointer-events-auto absolute bottom-48 left-4 w-80 sm:bottom-24 max-w-[calc(100vw-2rem)] text-xs sm:left-6">
+    <div
+      className={`pointer-events-none absolute bottom-48 left-4 w-80 max-w-[calc(100vw-2rem)] text-xs sm:bottom-20 sm:left-6 ${
+        // By touch: above the pad (or, on a short screen, between the cards),
+        // and while typing at the top, clear of the on-screen keyboard.
+        open
+          ? "touch:bottom-auto touch:left-3 touch:top-3 touch:z-20"
+          : "touch:bottom-[18rem] touch:left-5 short:touch:bottom-auto short:touch:left-[20.5rem] short:touch:top-3 short:touch:w-72"
+      }`}
+    >
       {recent.length > 0 && (
         <ul
           aria-live="polite"
           aria-label="What people are saying"
-          className={`${card} mb-1 max-h-48 overflow-y-auto rounded px-3 py-2`}
+          className={`${card} pointer-events-auto mb-1 max-h-48 overflow-y-auto short:max-h-24 rounded px-3 py-2`}
         >
           {recent.map((l) => (
             <li key={l.id} className="py-0.5 text-[var(--ink)]">
@@ -69,7 +77,7 @@ export default function Chat() {
         </ul>
       )}
       <form
-        className={open ? "" : "sr-only"}
+        className={open ? "pointer-events-auto flex gap-1.5" : "sr-only"}
         onSubmit={(e) => {
           e.preventDefault();
           lifeActions.say(text);
@@ -97,15 +105,37 @@ export default function Chat() {
           }}
           aria-label="Say something"
           placeholder={`Say something to ${instance?.name ?? "Rome"}…`}
-          className={`${card} w-full rounded px-3 py-1.5 text-[var(--ink)] outline-none`}
+          enterKeyHint="send"
+          className={`${card} w-full min-w-0 rounded px-3 py-1.5 text-[var(--ink)] outline-none focus:border-[var(--terracotta)]`}
         />
+        <button
+          type="submit"
+          className="hidden rounded bg-[var(--terracotta)] px-4 text-sm text-[var(--card)] touch:block"
+        >
+          Send
+        </button>
       </form>
       {!open && (
-        <p className="text-[0.65rem] text-[var(--parchment)] [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]">
+        <p className="text-[0.65rem] touch:hidden text-[var(--parchment)] [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]">
           {status === "online"
             ? `${instance?.name ?? "Rome"} · ${instance ? `${instance.players} of ${instance.capacity}` : ""} · Enter to talk`
             : "Reconnecting to the city…"}
         </p>
+      )}
+      {!open && (
+        <button
+          type="button"
+          disabled={status !== "online"}
+          onClick={() => {
+            input.current?.focus();
+            setOpen(true);
+          }}
+          className={`${card} pointer-events-auto hidden min-h-9 items-center rounded-full px-3 text-[var(--ink)] touch:inline-flex`}
+        >
+          {status === "online"
+            ? `Talk · ${instance ? `${instance.players} here` : "Rome"}`
+            : "Reconnecting…"}
+        </button>
       )}
     </div>
   );

@@ -13,8 +13,10 @@ import LifeHud from "./LifeHud";
 import Minimap from "./Minimap";
 import NewLife from "./NewLife";
 import PersonCard from "./PersonCard";
+import RotateHint from "./RotateHint";
 import { card } from "./styles";
 import TimeControl from "./TimeControl";
+import TouchControls from "./TouchControls";
 import WalkHud from "./WalkHud";
 
 type Props = {
@@ -53,6 +55,8 @@ export default function Overlay({ compassRef }: Props) {
         </div>
       </div>
 
+      <TouchControls />
+      <RotateHint />
       <Landing />
       <InfoPanel />
       <EconomyPanel />

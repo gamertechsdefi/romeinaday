@@ -101,7 +101,7 @@ function Toasts() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none absolute inset-x-0 top-24 flex flex-col items-center gap-1 sm:top-8"
+      className="pointer-events-none absolute inset-x-0 top-24 z-10 flex flex-col items-center gap-1 sm:top-8 max-sm:top-[17rem] short:top-20"
     >
       {toasts.map((t) => (
         <div
@@ -277,7 +277,7 @@ function Summary() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="night-title"
-        className={`${card} w-full max-w-sm rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
+        className={`${card} max-h-full w-full max-w-sm overflow-y-auto rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
       >
         <h2
           id="night-title"
@@ -344,7 +344,7 @@ export default function LifeHud() {
     <>
       <section
         aria-label="Your life"
-        className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-[19rem] px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6`}
+        className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-[19rem] px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6 short:left-3 short:top-3 short:py-2`}
       >
         <div className="flex items-center gap-2.5">
           <span
@@ -384,7 +384,7 @@ export default function LifeHud() {
             value={life.energy}
           />
         </div>
-        <p className="mt-2 flex items-center justify-between text-[0.65rem] text-[var(--ink-soft)]">
+        <p className="mt-2 flex items-center justify-between short:hidden text-[0.65rem] text-[var(--ink-soft)]">
           <span>
             {life.bread} {life.bread === 1 ? "loaf" : "loaves"} in your bag
           </span>
@@ -402,7 +402,7 @@ export default function LifeHud() {
         <GoalPointer className="mt-2 border-t border-[var(--line)]/60 pt-2" />
         <div className="mt-1.5 flex items-center gap-1.5">
           <p className="flex-1 text-[0.6rem] text-[var(--ink-soft)]">
-            <span className="max-sm:hidden">
+            <span className="max-sm:hidden touch:hidden">
               E act · F eat · T travel · M map
             </span>
           </p>
@@ -436,7 +436,7 @@ export function LifeButtons() {
   const status = useLife((s) => s.status);
   useEffect(() => lifeActions.connect(), []);
   const btn =
-    "mt-2 w-full rounded px-3 py-1.5 font-[family-name:var(--display)] text-xs tracking-[0.12em] transition-colors";
+    "mt-2 w-full rounded px-3 py-1.5 font-[family-name:var(--display)] text-xs font-bold tracking-[0.12em] touch:min-h-11 transition-colors";
   if (status !== "online") {
     return (
       <button

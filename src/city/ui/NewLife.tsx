@@ -66,7 +66,7 @@ function Form() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-life-title"
-        className={`${card} w-full max-w-md rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
+        className={`${card} max-h-full w-full max-w-md overflow-y-auto rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
       >
         <h2
           id="new-life-title"
@@ -79,7 +79,7 @@ function Form() {
           work. The porters' guild is hiring.
         </p>
 
-        <div className="mt-4 grid gap-3">
+        <div className="mt-4 grid grid-cols-1 gap-3">
           <div>
             <span className={label}>NAME</span>
             <div className="flex gap-2">
@@ -223,7 +223,7 @@ function Form() {
             type="button"
             disabled={!cognomen.trim()}
             onClick={begin}
-            className="rounded bg-[var(--terracotta)] px-4 py-1.5 font-[family-name:var(--display)] text-xs tracking-[0.14em] text-[var(--parchment)] disabled:opacity-50"
+            className="rounded bg-[var(--terracotta)] px-4 py-1.5 font-[family-name:var(--display)] text-xs font-bold touch:min-h-11 tracking-[0.14em] text-[var(--parchment)] disabled:opacity-50"
           >
             ARRIVE IN ROME AS {name.toUpperCase()}
           </button>

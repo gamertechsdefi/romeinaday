@@ -15,7 +15,7 @@ import {
   snapshot,
 } from "../net/presence";
 import { type ChatLine, type Entered, FLAG, type Move } from "../net/protocol";
-import { gameSocket, keepToken, readToken } from "../net/socket";
+import { gameServer, gameSocket, keepToken, readToken } from "../net/socket";
 import { city, getCity, subscribeCity } from "../state/store";
 import { PLAYER } from "../walk/player";
 import { type WorldTime, worldTime } from "./clock";
@@ -111,6 +111,10 @@ let wired = false;
 function connect() {
   if (wired || typeof window === "undefined") return;
   wired = true;
+  if (!gameServer()) {
+    set({ status: "offline" });
+    return;
+  }
   const s = gameSocket();
   set({ status: "connecting" });
 

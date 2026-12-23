@@ -10,14 +10,34 @@ export type GameSocket = Socket<ServerToClient, ClientToServer>;
 
 const TOKEN_KEY = "roma.token.v1";
 
-/** Where the game server is: set NEXT_PUBLIC_GAME_SERVER for a deployment. */
-export const GAME_SERVER =
-  process.env.NEXT_PUBLIC_GAME_SERVER ?? "http://localhost:3124";
+const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
+
+/**
+ * Where the game server is, or null when there is none to reach. Set
+ * NEXT_PUBLIC_GAME_SERVER for a deployment; in development it is on the
+ * machine serving the page. A public page must never try localhost: that is
+ * the visitor's own device, and browsers ask them to allow "access to other
+ * apps and services on this device" before letting it through.
+ */
+export function gameServer(): string | null {
+  const page = window.location.hostname;
+  const set = process.env.NEXT_PUBLIC_GAME_SERVER;
+  if (!set)
+    return process.env.NODE_ENV === "production" && !LOOPBACK.test(page)
+      ? null
+      : `http://${page}:3124`;
+  try {
+    const own = LOOPBACK.test(new URL(set).hostname);
+    return own && !LOOPBACK.test(page) ? null : set;
+  } catch {
+    return null;
+  }
+}
 
 let socket: GameSocket | null = null;
 
 export function gameSocket(): GameSocket {
-  socket ??= io(GAME_SERVER, {
+  socket ??= io(gameServer() ?? undefined, {
     transports: ["websocket"],
     reconnectionDelayMax: 8000,
   });

@@ -59,7 +59,7 @@ export default function InfoPanel() {
     <aside
       aria-label={landmark.english}
       aria-live="polite"
-      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 flex max-h-[48vh] flex-col rounded-lg sm:inset-x-auto sm:bottom-auto sm:right-6 sm:w-[23rem] ${
+      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 flex max-h-[48vh] flex-col rounded-lg sm:inset-x-auto sm:bottom-auto sm:right-6 sm:w-[23rem] short:bottom-3 short:right-3 short:top-3 short:z-10 short:max-h-none ${
         // On foot the minimap holds the top right corner.
         walking
           ? "sm:top-[16rem] sm:max-h-[calc(100dvh-22rem)]"

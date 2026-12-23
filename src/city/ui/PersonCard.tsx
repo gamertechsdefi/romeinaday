@@ -20,7 +20,7 @@ export default function PersonCard() {
     <aside
       aria-label={who.name}
       aria-live="polite"
-      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 rounded-lg px-4 py-3 sm:inset-x-auto sm:bottom-16 sm:left-6 sm:w-80`}
+      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 rounded-lg px-4 py-3 sm:inset-x-auto sm:bottom-16 sm:left-6 sm:w-80 short:bottom-3`}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">

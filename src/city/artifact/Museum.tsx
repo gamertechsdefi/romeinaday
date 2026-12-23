@@ -137,7 +137,7 @@ export default function Museum() {
         g.fillText(e.name.toUpperCase(), 256, 86, 480);
         g.fillStyle = "#d9a35a";
         g.font = "34px Georgia, serif";
-        g.fillText("E · go there", 256, 146);
+        g.fillText("Step up to go there", 256, 146);
       });
       textures.push(tex);
       const placard = new Mesh(PLANE, new MeshBasicMaterial({ map: tex }));

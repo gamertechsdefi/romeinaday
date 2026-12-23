@@ -14,6 +14,7 @@ import { MOVE_RATE } from "../net/protocol";
 import { city, getCity } from "../state/store";
 import { groundAt } from "../world/heightfield";
 import Citizen, { newPose } from "./Citizen";
+import { INPUT, releasePad, setTouch } from "./input";
 import Others from "./Others";
 import { createWalk, loadPhysics, type Walk } from "./physics";
 import { PLAYER, SPAWN } from "./player";
@@ -183,6 +184,7 @@ export default function Walker() {
       }
       if (!all.has(e.code)) return;
       e.preventDefault();
+      setTouch(false);
       // The first step into the streets puts the landing page away.
       if (getCity().landing) city.showLanding(false);
       if (KEYS.jump.includes(e.code) && !e.repeat) jump.current = true;
@@ -197,7 +199,10 @@ export default function Walker() {
       pressed.current.add(e.code);
     };
     const up = (e: KeyboardEvent) => pressed.current.delete(e.code);
-    const blur = () => pressed.current.clear();
+    const blur = () => {
+      pressed.current.clear();
+      releasePad();
+    };
     // Capture, so this sees the state before a panel's own Esc handler runs.
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up);
@@ -209,16 +214,37 @@ export default function Walker() {
     };
   }, []);
 
-  // Pointer: drag to look around, scroll to come closer or stand back.
+  // Pointer: drag to look around; scroll, or pinch, to come closer or stand
+  // back. Only fingers that came down on the view count: another may be on
+  // the walking pad at the same time.
   useEffect(() => {
     const el = gl.domElement;
-    let last: [number, number] | null = null;
+    const fingers = new Map<number, [number, number]>();
+    // Or the browser takes the drag for a scroll.
+    const touchAction = el.style.touchAction;
+    el.style.touchAction = "none";
+    const zoom = (by: number) => {
+      const o = orbit.current;
+      o.distance = Math.min(FAR_ZOOM, Math.max(NEAR_ZOOM, o.distance * by));
+    };
+    const spread = () => {
+      const [a, b] = [...fingers.values()];
+      return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    };
     const down = (e: PointerEvent) => {
-      last = [e.clientX, e.clientY];
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
     };
     const move = (e: PointerEvent) => {
-      if (!last || e.buttons === 0) {
-        last = null;
+      const last = fingers.get(e.pointerId);
+      if (!last) return;
+      if (e.buttons === 0) {
+        fingers.delete(e.pointerId);
+        return;
+      }
+      if (fingers.size > 1) {
+        const before = spread();
+        fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        zoom(before / spread());
         return;
       }
       const o = orbit.current;
@@ -227,26 +253,23 @@ export default function Walker() {
         HIGH,
         Math.max(LOW, o.pitch + (e.clientY - last[1]) * 0.004),
       );
-      last = [e.clientX, e.clientY];
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
     };
-    const up = () => {
-      last = null;
+    const up = (e: PointerEvent) => {
+      fingers.delete(e.pointerId);
     };
-    const wheel = (e: WheelEvent) => {
-      const o = orbit.current;
-      o.distance = Math.min(
-        FAR_ZOOM,
-        Math.max(NEAR_ZOOM, o.distance * Math.exp(e.deltaY * 0.001)),
-      );
-    };
+    const wheel = (e: WheelEvent) => zoom(Math.exp(e.deltaY * 0.001));
     el.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
     el.addEventListener("wheel", wheel, { passive: true });
     return () => {
+      el.style.touchAction = touchAction;
       el.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       el.removeEventListener("wheel", wheel);
     };
   }, [gl]);
@@ -274,8 +297,15 @@ export default function Walker() {
     const o = orbit.current;
 
     // Input, turned to follow the camera: forward is away from it.
-    const ahead = Number(held(KEYS.forward)) - Number(held(KEYS.back));
-    const side = Number(held(KEYS.right)) - Number(held(KEYS.left));
+    const ahead =
+      Number(held(KEYS.forward)) - Number(held(KEYS.back)) + INPUT.y;
+    const side = Number(held(KEYS.right)) - Number(held(KEYS.left)) + INPUT.x;
+    if (INPUT.jump) jump.current = true;
+    if (INPUT.use) sitPressed.current = true;
+    if (INPUT.alt) altPressed.current = true;
+    INPUT.jump = false;
+    INPUT.use = false;
+    INPUT.alt = false;
     const fx = -Math.sin(o.yaw);
     const fz = -Math.cos(o.yaw);
     let dx = fx * ahead - fz * side;
@@ -294,7 +324,9 @@ export default function Walker() {
     if (!can.canJump) jump.current = false;
     const speed =
       len > 0
-        ? (held(KEYS.run) && can.canRun ? RUN_SPEED : WALK_SPEED) * can.pace
+        ? ((held(KEYS.run) || INPUT.run) && can.canRun
+            ? RUN_SPEED
+            : WALK_SPEED) * can.pace
         : 0;
     if (len > 0) {
       dx /= len;
@@ -345,9 +377,7 @@ export default function Walker() {
           : null;
       city.setWalkHint(
         doing
-          ? doing.alt
-            ? `${doing.hint} · ${doing.alt.hint}`
-            : doing.hint
+          ? doing.hint
           : museum
             ? museum.hint
             : notices
@@ -355,6 +385,7 @@ export default function Walker() {
               : seat
                 ? "E · Take a seat"
                 : null,
+        doing?.alt?.hint,
       );
       if (doing?.alt?.action && altPressed.current) {
         lifeActions.act(doing.alt.action);

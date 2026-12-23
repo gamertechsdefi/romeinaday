@@ -35,6 +35,8 @@ export type CityState = {
   walkReady: boolean;
   /** What can be done where the player stands, e.g. sit down. */
   walkHint: string | null;
+  /** A second thing to do there, where a place offers two. */
+  walkAlt: string | null;
   /** The landing page over the first view, until the visitor sets off. */
   landing: boolean;
   /** The full map of the city is open (M). */
@@ -61,6 +63,7 @@ const initial: CityState = {
   walking: false,
   walkReady: false,
   walkHint: null,
+  walkAlt: null,
   landing: true,
   mapOpen: false,
   waypoint: null,
@@ -153,8 +156,9 @@ export const city = {
       autoplay: on ? false : state.autoplay,
     });
   },
-  setWalkHint(hint: string | null) {
-    if (hint !== state.walkHint) set({ walkHint: hint });
+  setWalkHint(hint: string | null, alt: string | null = null) {
+    if (hint !== state.walkHint || alt !== state.walkAlt)
+      set({ walkHint: hint, walkAlt: alt });
   },
   setWalkReady(ready: boolean) {
     if (ready !== state.walkReady) set({ walkReady: ready });

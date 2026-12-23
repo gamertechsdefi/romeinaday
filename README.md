@@ -36,7 +36,7 @@ Slot ids: `hall-screen` (16:9); `west-1`, `west-3`, `east-2` (9:16); `west-2`, `
 
 Controls in the sky: drag to rotate, right-drag (or two fingers) to pan, scroll or pinch to zoom. Click a monument to fly to it and read its story, or press **Begin the tour** to visit all 19 in turn (← → to step, Esc to close). The slider at the bottom right sets the time of day, shown in Roman hours; ▶ lets the day pass from dawn to dusk, when lamps come on in the windows.
 
-From the sky, **Walk the streets** comes back down where you left off (or into the museum), on foot, as a citizen in a tunic. W A S D or the arrow keys walk, Shift runs, Space jumps, dragging looks around and scrolling zooms. Esc or **Back to the sky** rises up over the same spot. You bump into houses, walls, trees and monuments, climb steps and stairs, cross the bridges and wade only to the water's edge. Near you, the city's crowd becomes full figures: men in knee-length tunics, women in long ones, dressed in the colours of their trades, walking their rounds, standing about and talking.
+From the sky, **Walk the streets** comes back down where you left off (or into the museum), on foot, as a citizen in a tunic. W A S D or the arrow keys walk, Shift runs, Space jumps, dragging looks around and scrolling zooms. On a phone or tablet a pad at the bottom left walks (press an arrow or slide the thumb), **Run** switches running on and off, **Jump** jumps, dragging looks around and a pinch zooms; whatever **E** or **R** would do appears as a button to tap. Esc or **Back to the sky** rises up over the same spot. You bump into houses, walls, trees and monuments, climb steps and stairs, cross the bridges and wade only to the water's edge. Near you, the city's crowd becomes full figures: men in knee-length tunics, women in long ones, dressed in the colours of their trades, walking their rounds, standing about and talking.
 
 The Colosseum can be entered. Four gates on the axes lead through the ring corridors under the seats to the arena. Stairs in the corridors climb to the vomitoria, the passages that open onto the seats. Twelve of them serve the lowest two ranks. The seats are stepped rows you can climb, and on any row **E** takes a seat facing the arena.
 
@@ -80,7 +80,7 @@ Next.js (App Router) with React Three Fiber and drei. All 3D code lives in `src/
 
 `server/` is a Node process beside the site (which stays a static page), run with `pnpm server` (`server:watch` to restart on changes). It loads the same city code as the browser (the generated people, the places, the grain economy) and holds every life, applying the rules of `life/model.ts` itself: the browser sends where its player is ten times a second and what it wants to do, and the server works out the context (the place underfoot, the time, the price of bread) from where it last saw the player, refusing moves faster than anyone can run. Ten times a second it sends each player the others within 300 m. `game.ts` is the players, instances and clock; `db.ts` the storage: PostgreSQL, through `pg` with `DATABASE_URL` set, otherwise an embedded Postgres (PGlite) in `server/.data/` so development needs no database server. A life is stored whole, and every coin in or out is also written once to an append-only ledger.
 
-Settings: `PORT` (3124), `CLIENT_ORIGINS` (the sites allowed to connect), `DATABASE_URL`, `WORLD_EPOCH` (when day 0 began), `INSTANCE_CAPACITY` (100); and for the site, `NEXT_PUBLIC_GAME_SERVER` (http://localhost:3124).
+Settings: `PORT` (3124), `CLIENT_ORIGINS` (the sites allowed to connect), `DATABASE_URL`, `WORLD_EPOCH` (when day 0 began), `INSTANCE_CAPACITY` (100); and for the site, `NEXT_PUBLIC_GAME_SERVER`, the game server's public address, read when the site is built (use `https://` for a site on https). Unset, the site looks for it on port 3124 of the machine serving the page in development, and a deployed site runs without one: the walk works, lives are not offered. A deployed site never tries `localhost`, which would be the visitor's own device and makes browsers ask permission to reach "other apps and services".
 
 ## Roadmap
 
@@ -91,7 +91,7 @@ Settings: `PORT` (3124), `CLIENT_ORIGINS` (the sites allowed to connect), `DATAB
 5. ~~Polish: post-processing, time of day, label decluttering, performance pass~~
 6. ~~Life: people, carts, barges, and the grain economy~~
 7. The game, a life in Rome shared with other players:
-   1. ~~Walking the city: on foot, the Colosseum and the Ludus Magnus inside, the crowd as full figures~~ (touch controls still to come)
+   1. ~~Walking the city: on foot, the Colosseum and the Ludus Magnus inside, the crowd as full figures, touch controls~~
    2. A life: a character of your own, a trade to work at, denarii earned and spent on bread and a room, saved between visits (begun: porter and baker's hand at the Emporium, travel across the city; more trades to come)
    3. Other players: a Socket.IO server with the city split into instances, presence and chat, accounts and saves in PostgreSQL with Redis; hosted on AWS behind Cloudflare; quick on phones (begun: the server, instances, the shared clock, presence, chat, guest accounts in PostgreSQL)
    4. The games: shows in the Colosseum and training at the Ludus, on the city's calendar, watched together

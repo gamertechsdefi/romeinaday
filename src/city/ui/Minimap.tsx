@@ -15,11 +15,11 @@ import { card } from "./styles";
 const SIZE = 176;
 const PHONE_SIZE = 112;
 
-/** Whether the screen is phone-narrow (Tailwind's below-sm), kept up to date. */
+/** Whether the screen is phone-sized (narrow, or short), kept up to date. */
 function usePhone() {
   const [phone, setPhone] = useState(false);
   useEffect(() => {
-    const q = window.matchMedia("(max-width: 639px)");
+    const q = window.matchMedia("(max-width: 639px), (max-height: 500px)");
     const on = () => setPhone(q.matches);
     on();
     q.addEventListener("change", on);
@@ -294,7 +294,7 @@ export default function Minimap() {
   const zoomBtn =
     "flex size-6 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--parchment)] text-sm leading-none text-[var(--ink)] shadow-sm hover:border-[var(--terracotta)] hover:text-[var(--terracotta)] disabled:opacity-40";
   return (
-    <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-center gap-1.5 sm:right-6 sm:top-6">
+    <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-center gap-1.5 sm:right-6 sm:top-6 short:right-3 short:top-3">
       <div className="relative">
         <button
           type="button"
@@ -309,7 +309,7 @@ export default function Minimap() {
             style={{ width: size, height: size }}
           />
         </button>
-        <div className="pointer-events-auto absolute -bottom-1 -left-1 flex flex-col gap-1 max-sm:hidden">
+        <div className="pointer-events-auto absolute -bottom-1 -left-1 flex flex-col gap-1 max-sm:hidden short:hidden">
           <button
             type="button"
             className={zoomBtn}
@@ -331,7 +331,7 @@ export default function Minimap() {
         </div>
       </div>
       <div
-        className={`${card} max-w-[11rem] rounded-full px-3 py-0.5 text-center text-[0.68rem] text-[var(--ink)] max-sm:hidden`}
+        className={`${card} max-w-[11rem] rounded-full px-3 py-0.5 text-center text-[0.68rem] text-[var(--ink)] max-sm:hidden short:hidden`}
       >
         <span ref={where} className="block truncate" />
       </div>

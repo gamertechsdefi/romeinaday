@@ -55,7 +55,7 @@ export default function Discovery() {
   if (!l || !walking || mapOpen) return null;
   const all = count === LANDMARKS.length;
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-[38%] flex justify-center px-4">
+    <div className="pointer-events-none absolute inset-x-0 top-[38%] flex justify-center px-4 short:left-[20.5rem] short:right-[8.5rem] short:top-3 short:px-0">
       <div
         aria-live="polite"
         className={`${card} pointer-events-auto animate-[discover_0.6s_ease-out] rounded-lg border-[#c8961e]/70 px-6 py-3 text-center shadow-[0_4px_30px_rgba(200,150,30,0.35)]`}
@@ -75,9 +75,9 @@ export default function Discovery() {
             city.select(l.id);
             setFound(null);
           }}
-          className="mt-2 rounded bg-[var(--terracotta)] px-3 py-1 font-[family-name:var(--display)] text-[0.68rem] tracking-[0.14em] text-[var(--parchment)] hover:opacity-90"
+          className="mt-2 rounded bg-[var(--terracotta)] px-3 py-1 touch:py-2.5 font-[family-name:var(--display)] text-[0.68rem] tracking-[0.14em] text-[var(--parchment)] hover:opacity-90"
         >
-          READ ITS STORY <span className="opacity-70">(I)</span>
+          READ ITS STORY <span className="opacity-70 touch:hidden">(I)</span>
         </button>
       </div>
     </div>

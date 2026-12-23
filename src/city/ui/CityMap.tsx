@@ -195,13 +195,26 @@ function MapCanvas({
     raf = requestAnimationFrame(frame);
 
     // Drag to pan; a click without a drag picks the nearest monument.
+    // Two fingers pinch to zoom.
     let drag: { x: number; y: number; moved: number } | null = null;
+    const fingers = new Map<number, [number, number]>();
     const down = (e: PointerEvent) => {
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
       drag = { x: e.clientX, y: e.clientY, moved: 0 };
       el.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
-      if (!drag) return;
+      if (!drag || !fingers.has(e.pointerId)) return;
+      if (fingers.size > 1) {
+        const before = pinch();
+        fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        const after = pinch();
+        zoomAt(after.x, after.y, after.spread / before.spread);
+        // Not a tap, and no jump when one finger lifts.
+        drag.moved = 100;
+        return;
+      }
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -211,13 +224,18 @@ function MapCanvas({
       v.z -= dy / v.scale;
       keepInside();
     };
+    const cancel = (e: PointerEvent) => {
+      fingers.delete(e.pointerId);
+      const left = [...fingers.values()][0];
+      drag = left ? { x: left[0], y: left[1], moved: 100 } : null;
+    };
     const up = (e: PointerEvent) => {
       if (drag && drag.moved < 5) {
         const r = el.getBoundingClientRect();
         const sx = e.clientX - r.left;
         const sy = e.clientY - r.top;
         let best: string | null = null;
-        let bestD = 16;
+        let bestD = e.pointerType === "touch" ? 26 : 16;
         for (const l of LANDMARKS) {
           const at = landmarkSpot(l.id);
           if (!at) continue;
@@ -230,33 +248,43 @@ function MapCanvas({
         }
         onPick(best);
       }
-      drag = null;
+      cancel(e);
     };
-    const wheel = (e: WheelEvent) => {
-      e.preventDefault();
+    const pinch = () => {
+      const [a, b] = [...fingers.values()];
+      return {
+        x: (a[0] + b[0]) / 2,
+        y: (a[1] + b[1]) / 2,
+        spread: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
+      };
+    };
+    const zoomAt = (clientX: number, clientY: number, by: number) => {
       const r = el.getBoundingClientRect();
-      const sx = e.clientX - r.left;
-      const sy = e.clientY - r.top;
+      const sx = clientX - r.left;
+      const sy = clientY - r.top;
       const [wx, wz] = toWorld(sx, sy);
-      v.scale = Math.min(
-        MAX_SCALE,
-        Math.max(MIN_SCALE, v.scale * Math.exp(-e.deltaY * 0.0015)),
-      );
+      v.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * by));
       // Keep the spot under the pointer where it was.
       const [w, h] = size();
       v.x = wx - (sx - w / 2) / v.scale;
       v.z = wz - (sy - h / 2) / v.scale;
       keepInside();
     };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+    };
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", cancel);
     el.addEventListener("wheel", wheel, { passive: false });
     return () => {
       cancelAnimationFrame(raf);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", cancel);
       el.removeEventListener("wheel", wheel);
     };
   }, [onPick]);
@@ -583,12 +611,12 @@ export default function CityMap() {
           <span className="text-xs italic text-[var(--ink-soft)]">
             The city in AD 320
           </span>
-          <span className="ml-auto hidden text-[0.65rem] text-[var(--ink-soft)] sm:inline">
+          <span className="ml-auto hidden text-[0.65rem] text-[var(--ink-soft)] sm:inline touch:hidden">
             Drag to move · Scroll to zoom · M or Esc to close
           </span>
           <button
             type="button"
-            className={`${chip} max-sm:ml-auto`}
+            className={`${chip} max-sm:ml-auto touch:ml-auto`}
             onClick={() => city.openMap(false)}
           >
             Close

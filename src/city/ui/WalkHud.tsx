@@ -6,6 +6,7 @@ import { readHash, writeHash } from "../lib/hash";
 import { useLife } from "../life/store";
 import { city, useCity } from "../state/store";
 import GoalPointer from "./GoalPointer";
+import Hints, { KeyHelp } from "./Hints";
 import { card, chip } from "./styles";
 
 /** Without a life: the sights still to find, and the way to the next. */
@@ -15,7 +16,7 @@ function Quest() {
   return (
     <section
       aria-label="Sights of Rome"
-      className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-64 px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6`}
+      className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-64 px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6 short:left-3 short:top-3`}
     >
       <div className="flex items-baseline justify-between">
         <h2 className="font-[family-name:var(--display)] text-[0.78rem] tracking-[0.16em]">
@@ -55,7 +56,6 @@ function Quest() {
 export default function WalkHud() {
   const walking = useCity((s) => s.walking);
   const ready = useCity((s) => s.walkReady);
-  const hint = useCity((s) => s.walkHint);
   const landing = useCity((s) => s.landing);
   const living = useLife((s) => s.living);
 
@@ -70,25 +70,20 @@ export default function WalkHud() {
   return (
     <>
       {ready && !living && <Quest />}
-      {ready && hint && (
-        // What E (or R) does here, where the eye is: above the player.
-        <div className="pointer-events-none absolute inset-x-0 bottom-56 flex justify-center px-4 sm:bottom-24">
-          <span
-            className={`${card} rounded-full px-4 py-1.5 font-[family-name:var(--display)] text-xs tracking-[0.12em] text-[var(--ink)]`}
-          >
-            {hint}
-          </span>
+      {ready && <Hints />}
+      {ready ? (
+        <div
+          className={`${card} pointer-events-none absolute bottom-6 left-6 rounded-lg px-3 py-2 text-xs text-[var(--ink-soft)] max-sm:hidden touch:hidden`}
+        >
+          <KeyHelp />
         </div>
+      ) : (
+        <p
+          className={`${card} pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-2 text-xs italic text-[var(--ink-soft)]`}
+        >
+          Coming down into the streets…
+        </p>
       )}
-      <div
-        className={`${card} pointer-events-none absolute bottom-4 left-4 rounded-md px-3 py-2 text-xs text-[var(--ink-soft)] max-sm:hidden sm:bottom-6 sm:left-6`}
-      >
-        {ready ? (
-          "W A S D to walk · Shift to run · Space to jump · Drag to look · M for the map"
-        ) : (
-          <span className="italic">Coming down into the streets…</span>
-        )}
-      </div>
     </>
   );
 }
