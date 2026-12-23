@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect } from "react";
 import { readHash, writeHash } from "../lib/hash";
+import { getLife, worldNow } from "../life/store";
 import { city, getCity, subscribeCity } from "../state/store";
 import { FIRST_HOUR, LAST_HOUR } from "./sun";
 
@@ -34,7 +35,16 @@ export default function DayClock() {
   }, []);
 
   useFrame((_, dt) => {
-    const { dayRunning, hour } = getCity();
+    const { dayRunning, hour, walking, walkReady } = getCity();
+    if (getLife().living) {
+      // A life keeps the shared world's time (life/clock.ts), the same for
+      // every player: the sun follows it, and the economy its days.
+      const w = worldNow();
+      if (!w || !walking || !walkReady) return;
+      if (w.day !== getCity().economy.day) city.setDay(w.day);
+      if (Math.abs(w.hour - hour) > 1e-4) city.setHour(w.hour);
+      return;
+    }
     if (!dayRunning) return;
     // A long stall (a hidden tab) shouldn't jump the sun across the sky.
     const next = hour + Math.min(dt, 0.5) * HOURS_PER_SECOND;

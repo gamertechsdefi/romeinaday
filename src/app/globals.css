@@ -59,3 +59,36 @@ button:disabled {
   outline: 2px solid var(--terracotta);
   outline-offset: 2px;
 }
+
+/* A sight found: the banner rises and settles. */
+@keyframes discover {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.94);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.02);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* A need running low: the bar's light throbs. */
+@keyframes vital-low {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-\[discover_0\.6s_ease-out\],
+  .animate-\[vital-low_1\.1s_ease-in-out_infinite\] {
+    animation: none;
+  }
+}

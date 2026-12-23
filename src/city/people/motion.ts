@@ -4,7 +4,7 @@
  * for the few that matter on the CPU: the one under a click, and the one the
  * camera follows. Keep the two in step.
  */
-import type { Vector3 } from "three";
+import { Vector3 } from "three";
 import { groundAt } from "../world/heightfield";
 import type { Agent } from "./agents";
 
@@ -18,6 +18,12 @@ export const PEOPLE_STATE = {
   shares: new Float32Array(10).fill(1),
   /** Device budget: agents with lod above it are never drawn. */
   density: 1,
+  /**
+   * People (not carts or litters) standing within `z` metres of (x, y) on the
+   * ground plane are left out, because the walker's street shows them as
+   * full figures instead (walk/Townspeople.tsx). `z` is 0 from the sky.
+   */
+  near: new Vector3(0, 0, 0),
 };
 
 /** Agents vanish beyond this distance from the camera, where they'd be specks. */

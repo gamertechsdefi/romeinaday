@@ -499,6 +499,29 @@ export const ROLES = {
           ? "Hauling building stone to Constantine's churches: building work is excused from the daytime ban on carts"
           : "The tenth hour has passed and carts may enter the city: bringing in wine, timber and bricks",
   },
+  gladiator: {
+    latin: "gladiator",
+    english: "Gladiator",
+    status: "slave",
+    female: 0,
+    pay: "Owned by the emperor's school. A victor may be given a purse of gold, and after years of fighting, the wooden sword that frees him",
+    cloth: ["dark"],
+    doing: byHour(
+      "Drilling at the wooden post, the palus, with a wooden sword twice as heavy as a real one",
+      "Sparring in pairs while the trainer calls out the strokes",
+      "Back at it after a meal of barley and beans: gladiators are nicknamed barley-men",
+      "Resting in his cell after the day's training",
+    ),
+  },
+  doctor: {
+    latin: "doctor",
+    english: "Gladiator trainer",
+    status: "freed",
+    female: 0,
+    pay: "Paid by the imperial school; often a veteran who won his own freedom in the arena",
+    cloth: ["undyed", "brown", "dark"],
+    doing: () => "Walking among the pairs, calling out corrections",
+  },
   noble: {
     latin: "clarissimus",
     english: "Senatorial family",
@@ -520,7 +543,7 @@ export function roleOf(id: RoleId): Role {
   return ROLES[id];
 }
 
-const NOMINA = [
+export const NOMINA = [
   "Aurelius",
   "Aurelius",
   "Aurelius",
@@ -534,7 +557,7 @@ const NOMINA = [
   "Cornelius",
   "Pompeius",
 ];
-const COGNOMINA_M = [
+export const COGNOMINA_M = [
   "Felix",
   "Victor",
   "Primus",
@@ -558,7 +581,7 @@ const COGNOMINA_M = [
   "Gaudentius",
   "Leontius",
 ];
-const COGNOMINA_F = [
+export const COGNOMINA_F = [
   "Prima",
   "Secunda",
   "Felicitas",
@@ -605,7 +628,7 @@ const NOBLE = [
   "Aradius",
 ];
 
-const ORIGINS = [
+export const ORIGINS = [
   "Born in Rome",
   "Born in Rome",
   "Born in Rome",

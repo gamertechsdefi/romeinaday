@@ -12,6 +12,7 @@ import { readHash, writeHash } from "../lib/hash";
 import { agentAt } from "../people/agents";
 import { agentPosition, PEOPLE_CLOCK } from "../people/motion";
 import { city, getCity, subscribeCity } from "../state/store";
+import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
 
 /** The camera's focus point stays roughly inside the Aurelian Walls. */
@@ -24,6 +25,9 @@ const BOUNDS = new Box3(
 const TARGET_LIFT = 10;
 /** The camera never comes closer than this to the ground beneath it. */
 const MIN_CLEARANCE = 40;
+
+/** How far back and up the camera rises when the player leaves the streets. */
+const RISE = 220;
 
 /** How close the camera comes to follow someone through the streets. */
 const FOLLOW_DISTANCE = 140;
@@ -137,6 +141,20 @@ export default function CameraRig({ compassRef }: Props) {
     const v = readHash("view")?.split(",").map(Number);
     if (v?.length === 6 && v.every(Number.isFinite)) {
       c.setLookAt(v[0], v[1], v[2], v[3], v[4], v[5], false);
+    } else if (PLAYER.placed) {
+      // Back up from the streets: rise over the spot, looking the same way.
+      const [ex, , ez] = PLAYER.eye;
+      const [lx, ly, lz] = PLAYER.look;
+      const l = Math.hypot(ex - lx, ez - lz) || 1;
+      c.setLookAt(
+        lx + ((ex - lx) / l) * RISE,
+        ly + RISE,
+        lz + ((ez - lz) / l) * RISE,
+        lx,
+        ly,
+        lz,
+        false,
+      );
     }
   }, []);
 

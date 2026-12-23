@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { PLACES } from "../data/places";
+import { useCity } from "../state/store";
 
 type Props = {
   /** The scene moves each label into place every frame. */
@@ -11,10 +12,12 @@ type Props = {
  * positions and reveals them by `data-place`.
  */
 export default function PlaceLabels({ layerRef }: Props) {
+  // Map labels belong to the view from the sky, not the street.
+  const walking = useCity((s) => s.walking);
   return (
     <div
       ref={layerRef}
-      className="pointer-events-none absolute inset-0 select-none overflow-hidden"
+      className={`pointer-events-none absolute inset-0 select-none overflow-hidden ${walking ? "hidden" : ""}`}
       aria-hidden="true"
     >
       {PLACES.map((p) => (

@@ -70,8 +70,8 @@ export default function Walls() {
 
   return (
     <>
-      <primitive object={meshes.runs} />
-      <primitive object={meshes.round} />
+      <primitive object={meshes.runs} userData={{ solid: true }} />
+      <primitive object={meshes.round} userData={{ solid: true }} />
     </>
   );
 }

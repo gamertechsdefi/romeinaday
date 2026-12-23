@@ -2,6 +2,8 @@
 
 import { englishDate, latinDate } from "../economy/calendar";
 import { writeHash } from "../lib/hash";
+import { loafPrice } from "../life/model";
+import { useLife } from "../life/store";
 import { city, getCity, useCity } from "../state/store";
 import {
   clockTime,
@@ -21,6 +23,16 @@ export default function TimeControl() {
   );
   const date = useCity((s) => s.economy.date);
   const festival = useCity((s) => s.economy.today.festival);
+  const living = useLife((s) => s.living);
+  const walking = useCity((s) => s.walking);
+  const wheat = useCity((s) => s.economy.index.wheat);
+  const trend = useCity((s) => s.economy.trend.wheat);
+  const ships = useCity((s) => s.economy.today.ships);
+  const landing = useCity((s) => s.landing);
+
+  // The landing page has the screen to itself (on a phone it would sit on
+  // its buttons).
+  if (landing) return null;
 
   return (
     <div
@@ -44,7 +56,24 @@ export default function TimeControl() {
         <span className="italic">{latinDate(date)}</span> · {englishDate(date)}
         {festival ? ` · ${festival}` : ""}
       </p>
-      <div className="mt-1 flex items-center gap-2">
+      {/* A life's clock runs by itself: no turning it back. */}
+      {walking && (
+        // The city's market, felt in the street: what bread costs today.
+        <p className="mt-0.5 truncate text-[0.68rem] text-[var(--ink-soft)]">
+          Bread {loafPrice(wheat)} d{" "}
+          <span
+            className={
+              trend > 0 ? "text-[#8e2f25]" : trend < 0 ? "text-[#4f6a2f]" : ""
+            }
+          >
+            {trend > 0 ? "▲" : trend < 0 ? "▼" : ""}
+          </span>
+          {ships > 0
+            ? ` · ${ships} grain ${ships === 1 ? "ship" : "ships"} in today`
+            : " · no grain ships today"}
+        </p>
+      )}
+      <div className={`mt-1 items-center gap-2 ${living ? "hidden" : "flex"}`}>
         <button
           type="button"
           onClick={() => {

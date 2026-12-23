@@ -250,7 +250,12 @@ export default function Boats() {
     <>
       <primitive object={built.hulls} />
       <primitive object={built.cargo} />
-      <mesh geometry={built.quay} material={built.stone} receiveShadow />
+      <mesh
+        geometry={built.quay}
+        material={built.stone}
+        receiveShadow
+        userData={{ solid: true }}
+      />
     </>
   );
 }

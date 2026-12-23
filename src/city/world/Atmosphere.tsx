@@ -15,6 +15,7 @@ import {
   Vector3,
 } from "three";
 import { getCity, useCity } from "../state/store";
+import { PLAYER } from "../walk/player";
 import { LAMPS, smooth, sunAt } from "./sun";
 
 /** Warm haze that swallows the outskirts (its noon colour). */
@@ -34,6 +35,8 @@ const SHADOW_MAP = 2048;
  * shadows don't swim while zooming.
  */
 const SHADOW_EXTENTS = [450, 700, 1050, 1600, 2400, 3600];
+/** On foot: sharp shadows near the player, none far down the street. */
+const STREET_SHADOW_EXTENT = 220;
 const LIGHT_DISTANCE = 4000;
 const UP = new Vector3(0, 1, 0);
 
@@ -58,7 +61,7 @@ export default function Atmosphere() {
   const sun = useMemo(() => sunAt(getCity().hour), []);
   const shown = useRef({ hour: Number.NaN, extent: 0 });
 
-  useFrame(({ controls }) => {
+  useFrame(({ controls, camera }) => {
     const l = light.current;
     if (!l) return;
 
@@ -79,20 +82,27 @@ export default function Atmosphere() {
 
     // Fit the shadow map to what the camera is looking at: tight and sharp
     // close up, the whole city from afar.
+    // In the streets there are no sky controls: fit it around the player,
+    // tighter than the sky view ever goes.
     const c = controls as CameraControls | null;
+    const street = !c && getCity().walking;
     if (c) {
       c.getTarget(target, false);
       c.getPosition(eye, false);
+    } else if (street) {
+      target.set(PLAYER.x, PLAYER.y, PLAYER.z);
+      eye.copy(camera.position);
     }
     const distance = c ? eye.distanceTo(target) : 3500;
     const want = distance * 1.1;
-    const extent =
-      SHADOW_EXTENTS.find((e) => e >= want) ??
-      SHADOW_EXTENTS[SHADOW_EXTENTS.length - 1];
+    const extent = street
+      ? STREET_SHADOW_EXTENT
+      : (SHADOW_EXTENTS.find((e) => e >= want) ??
+        SHADOW_EXTENTS[SHADOW_EXTENTS.length - 1]);
 
     // Centre it a little beyond the focus point, where more of the view is.
-    centre.copy(c ? target : focus.position);
-    if (c) {
+    centre.copy(c || street ? target : focus.position);
+    if (c || street) {
       forward.subVectors(target, eye).setY(0);
       if (forward.lengthSq() > 1) {
         centre.addScaledVector(forward.normalize(), extent * 0.35);

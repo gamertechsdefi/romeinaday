@@ -135,7 +135,15 @@ function split(lot: Lot, max: number, rng: () => number, out: Lot[]) {
   }
 }
 
+let made: ReturnType<typeof makeDistricts> | null = null;
+
+/** The city's houses and trees: made once, then shared (read only). */
 export function generateDistricts() {
+  made ??= makeDistricts();
+  return made;
+}
+
+function makeDistricts() {
   const buildings: Building[] = [];
   const trees: Tree[] = [];
 

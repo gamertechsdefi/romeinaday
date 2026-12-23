@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { goTo } from "../artifact/interact";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
+import { useLife } from "../life/store";
 import { city, getCity, useCity } from "../state/store";
 import { card, chip } from "./styles";
 
@@ -26,8 +28,10 @@ function useKeys() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, select, [contenteditable]")) return;
-      const { selected } = getCity();
+      const { selected, walking } = getCity();
       if (e.key === "Escape" && selected) city.close();
+      // On foot the arrow keys walk.
+      else if (walking) return;
       else if (e.key === "ArrowRight" && selected) city.step(1);
       else if (e.key === "ArrowLeft" && selected) city.step(-1);
       else return;
@@ -45,6 +49,9 @@ export default function InfoPanel() {
   const selected = useCity((s) => s.selected);
   const tour = useCity((s) => s.tour);
   const autoplay = useCity((s) => s.autoplay);
+  const walking = useCity((s) => s.walking);
+  const waypoint = useCity((s) => s.waypoint);
+  const living = useLife((s) => s.living);
   const landmark = selected ? LANDMARK_BY_ID.get(selected) : undefined;
   if (!landmark) return null;
 
@@ -52,7 +59,12 @@ export default function InfoPanel() {
     <aside
       aria-label={landmark.english}
       aria-live="polite"
-      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 flex max-h-[48vh] flex-col rounded-lg sm:inset-x-auto sm:bottom-auto sm:right-6 sm:top-28 sm:max-h-[calc(100dvh-13rem)] sm:w-[23rem]`}
+      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 flex max-h-[48vh] flex-col rounded-lg sm:inset-x-auto sm:bottom-auto sm:right-6 sm:w-[23rem] ${
+        // On foot the minimap holds the top right corner.
+        walking
+          ? "sm:top-[16rem] sm:max-h-[calc(100dvh-22rem)]"
+          : "sm:top-28 sm:max-h-[calc(100dvh-13rem)]"
+      }`}
     >
       <div className="flex items-start gap-3 px-5 pt-4">
         <div className="min-w-0 flex-1">
@@ -88,7 +100,41 @@ export default function InfoPanel() {
       </div>
 
       <div className="flex items-center gap-2 border-t border-[var(--line)]/60 px-4 py-2.5">
-        {tour !== null ? (
+        {walking ? (
+          <>
+            <button
+              type="button"
+              className={`${chip} ${waypoint === landmark.id ? "border-[#3f6b8a] text-[#3f6b8a]" : ""}`}
+              onClick={() =>
+                city.setWaypoint(waypoint === landmark.id ? null : landmark.id)
+              }
+            >
+              {waypoint === landmark.id ? "Clear the mark" : "Mark the way"}
+            </button>
+            <button
+              type="button"
+              className={chip}
+              title={
+                living
+                  ? "Walk there: it takes the time, and tires you"
+                  : undefined
+              }
+              onClick={() => {
+                city.close();
+                goTo(`landmark:${landmark.id}`);
+              }}
+            >
+              {living ? "Walk there" : "Go there"}
+            </button>
+            <button
+              type="button"
+              className={`${chip} ml-auto`}
+              onClick={() => city.close()}
+            >
+              Close
+            </button>
+          </>
+        ) : tour !== null ? (
           <>
             <button
               type="button"

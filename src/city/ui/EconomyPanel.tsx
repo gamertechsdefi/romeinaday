@@ -418,6 +418,7 @@ function City({ e }: { e: Economy }) {
 /** The city's economy: the grain supply, the markets and the people. */
 export default function EconomyPanel() {
   const open = useCity((s) => s.economyOpen);
+  const walking = useCity((s) => s.walking);
   const e = useCity((s) => s.economy);
   const [tab, setTab] = useState<Tab>("grain");
   if (!open) return null;
@@ -426,15 +427,20 @@ export default function EconomyPanel() {
   return (
     <aside
       aria-label="The economy of Rome"
-      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 flex max-h-[60vh] flex-col rounded-lg sm:inset-x-auto sm:bottom-auto sm:right-6 sm:top-28 sm:max-h-[calc(100dvh-13rem)] sm:w-[23rem]`}
+      className={`${card} pointer-events-auto absolute inset-x-2 bottom-2 flex max-h-[60vh] flex-col rounded-lg sm:inset-x-auto sm:bottom-auto sm:right-6 sm:w-[23rem] ${
+        // On foot the minimap holds the top right corner.
+        walking
+          ? "sm:top-[16rem] sm:max-h-[calc(100dvh-22rem)]"
+          : "sm:top-28 sm:max-h-[calc(100dvh-13rem)]"
+      }`}
     >
       <div className="flex items-start gap-3 px-5 pt-4">
         <div className="min-w-0 flex-1">
           <p className="font-[family-name:var(--display)] text-[0.68rem] tracking-[0.2em] text-[var(--terracotta)] uppercase">
-            Annona · Oeconomia
+            {walking ? "Acta Diurna · The day's notices" : "Annona · Oeconomia"}
           </p>
           <h2 className="mt-1 text-2xl leading-tight text-[var(--ink)]">
-            The economy of Rome
+            {walking ? "Prices and news" : "The economy of Rome"}
           </h2>
         </div>
         <button
@@ -458,7 +464,10 @@ export default function EconomyPanel() {
           {t.festival ? ` · ${t.festival}` : ""}
           {t.rest ? " · a day of rest" : ""}
         </p>
-        <div className="mt-2 flex items-center gap-2">
+        {/* In the streets the days pass as they will: no skipping ahead. */}
+        <div
+          className={`mt-2 items-center gap-2 ${walking ? "hidden" : "flex"}`}
+        >
           <button
             type="button"
             className={chip}

@@ -29,7 +29,7 @@ import {
 import type { Economy } from "../economy/simulate";
 import { getCity, subscribeCity } from "../state/store";
 import { GRID_SEGMENTS, groundGrid } from "../world/heightfield";
-import { type Agent, GROUP, type Kind, setAgents } from "./agents";
+import { type Agent, GROUP, type Kind, SKIN_TONES, setAgents } from "./agents";
 import { generatePeople } from "./generatePeople";
 import {
   agentOut,
@@ -194,8 +194,7 @@ function litterGeometry() {
 
 /* --------------------------------------------------------------- shader */
 
-const SKIN = ["#d8b08a", "#c9986f", "#b7835b", "#a06e4b", "#86593b", "#6a452e"];
-const skinGlsl = SKIN.map((h) => {
+const skinGlsl = SKIN_TONES.map((h) => {
   const c = new Color(h);
   return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
 }).join(", ");
@@ -215,6 +214,7 @@ uniform float uShares[10];
 uniform float uDensity;
 uniform float uBob;
 uniform sampler2D uGround;
+uniform vec3 uNear;
 const vec3 PEOPLE_SKIN[6] = vec3[6](${skinGlsl});
 
 // The terrain grid, interpolated as its triangles are (see heightfield.ts).
@@ -262,11 +262,15 @@ pVis *= step(aWin.z + 0.00001, uShares[int(aMove.w + 0.5)]);
 pVis *= step(aExtra.y, uDensity);
 float pDist = distance(cameraPosition, pWorld);
 pVis *= 1.0 - smoothstep(${(FAR * 0.75).toFixed(1)}, ${FAR.toFixed(1)}, pDist);
+// Near the walker, people are drawn as full figures instead (same sums on the CPU).
+pVis *= step(uNear.z, distance(pPos, uNear.xy));
 // Far off, figures grow a little, so the streets still read as busy.
 float pScale = aMove.z * pVis * clamp(pDist / 450.0, 1.0, 2.4);
 `;
 
-function peopleMaterial(ground: DataTexture, bob: number) {
+const NOBODY_NEAR = new Vector3(0, 0, 0);
+
+function peopleMaterial(ground: DataTexture, bob: number, people = false) {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.92,
@@ -286,6 +290,7 @@ function peopleMaterial(ground: DataTexture, bob: number) {
     };
     shader.uniforms.uBob = { value: bob };
     shader.uniforms.uGround = { value: ground };
+    shader.uniforms.uNear = { value: people ? PEOPLE_STATE.near : NOBODY_NEAR };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${COMMON}`)
       .replace(
@@ -395,7 +400,7 @@ function build() {
     litter: litterGeometry(),
   };
   const materials: Record<Kind, MeshStandardMaterial> = {
-    person: peopleMaterial(ground, 1),
+    person: peopleMaterial(ground, 1, true),
     cart: peopleMaterial(ground, 0),
     litter: peopleMaterial(ground, 0.5),
   };

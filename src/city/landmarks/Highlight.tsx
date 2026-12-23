@@ -55,6 +55,9 @@ function Outline({ id, strong }: { id: string; strong: boolean }) {
 export default function Highlight() {
   const hovered = useCity((s) => s.hovered);
   const selected = useCity((s) => s.selected);
+  // On foot, outlines drawn through walls would only confuse.
+  const walking = useCity((s) => s.walking);
+  if (walking) return null;
   return (
     <>
       {selected && <Outline key={`s-${selected}`} id={selected} strong />}

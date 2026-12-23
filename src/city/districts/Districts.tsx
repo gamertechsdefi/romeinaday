@@ -12,6 +12,7 @@ import {
   type Object3D,
 } from "three";
 import { hipRoof, instanced, standingBox } from "../lib/instancing";
+import { markSolid } from "../walk/solid";
 import { LAMPS } from "../world/sun";
 import {
   generateDistricts,
@@ -193,6 +194,9 @@ function build() {
 
   // Trunks are too thin for their shadows to show.
   for (const t of trunks) t.castShadow = false;
+  // In the streets, walls and trunks are bumped into (see walk/physics).
+  // Roofs and crowns are out of reach.
+  for (const m of [...body, ...trunks]) markSolid(m);
 
   return {
     meshes: [...body, ...roof, ...trunks, ...crowns, ...cones],

@@ -29,6 +29,20 @@ export type CityState = {
   person: number | null;
   /** Whether the camera rides along with that person. */
   following: boolean;
+  /** On foot in the streets, instead of looking down from the sky. */
+  walking: boolean;
+  /** Whether the streets' collision is laid out and the player stands in them. */
+  walkReady: boolean;
+  /** What can be done where the player stands, e.g. sit down. */
+  walkHint: string | null;
+  /** The landing page over the first view, until the visitor sets off. */
+  landing: boolean;
+  /** The full map of the city is open (M). */
+  mapOpen: boolean;
+  /** A monument the player has marked to head for, by landmark id. */
+  waypoint: string | null;
+  /** Monuments the player has reached on foot, kept between visits. */
+  discovered: string[];
 };
 
 const initial: CityState = {
@@ -44,7 +58,16 @@ const initial: CityState = {
   economyOpen: false,
   person: null,
   following: false,
+  walking: false,
+  walkReady: false,
+  walkHint: null,
+  landing: true,
+  mapOpen: false,
+  waypoint: null,
+  discovered: [],
 };
+
+const DISCOVERED_KEY = "roma.discovered";
 
 let state = initial;
 const listeners = new Set<() => void>();
@@ -104,12 +127,37 @@ export const city = {
   },
   follow(on: boolean) {
     set({
-      following: on && state.person !== null,
+      // In the streets the camera stays with the player.
+      following: on && state.person !== null && !state.walking,
       // Following leaves the monument behind.
       selected: on ? null : state.selected,
       tour: on ? null : state.tour,
       autoplay: on ? false : state.autoplay,
     });
+  },
+  /** Show or put away the landing page. */
+  showLanding(on: boolean) {
+    if (on !== state.landing) set({ landing: on });
+  },
+  /** Come down into the streets, or go back up to the view from the sky. */
+  walk(on: boolean) {
+    if (on === state.walking) return;
+    set({
+      walking: on,
+      // Going up to the sky is a choice made: the landing page has done its work.
+      landing: on ? state.landing : false,
+      // The street view has the camera to itself.
+      following: false,
+      selected: on ? null : state.selected,
+      tour: on ? null : state.tour,
+      autoplay: on ? false : state.autoplay,
+    });
+  },
+  setWalkHint(hint: string | null) {
+    if (hint !== state.walkHint) set({ walkHint: hint });
+  },
+  setWalkReady(ready: boolean) {
+    if (ready !== state.walkReady) set({ walkReady: ready });
   },
   openEconomy(open: boolean) {
     set({
@@ -117,6 +165,17 @@ export const city = {
       selected: open ? null : state.selected,
       tour: open ? null : state.tour,
       autoplay: open ? false : state.autoplay,
+    });
+  },
+  /** Go to a given day of the city's calendar (the economy is replayed to it). */
+  setDay(day: number) {
+    const now = state.economy.day;
+    if (day === now) return;
+    set({
+      economy:
+        day > now
+          ? advance(state.economy, day - now)
+          : advance(startingEconomy(), day),
     });
   },
   /** Night falls and the next day begins: the economy moves on. */
@@ -155,6 +214,39 @@ export const city = {
       hour: restart ? FIRST_HOUR : state.hour,
       economy: restart ? advance(state.economy, 1) : state.economy,
     });
+  },
+  openMap(open: boolean) {
+    if (open !== state.mapOpen) set({ mapOpen: open });
+  },
+  setWaypoint(id: string | null) {
+    if (id !== state.waypoint) set({ waypoint: id });
+  },
+  /** The sights already found on earlier visits. */
+  loadDiscovered() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DISCOVERED_KEY) ?? "[]");
+      if (Array.isArray(saved))
+        set({
+          discovered: saved.filter((id) => LANDMARKS.some((l) => l.id === id)),
+        });
+    } catch {
+      // A broken entry is forgotten.
+    }
+  },
+  /** Reached a monument: true if it is new. */
+  discover(id: string) {
+    if (state.discovered.includes(id)) return false;
+    const discovered = [...state.discovered, id];
+    set({
+      discovered,
+      waypoint: state.waypoint === id ? null : state.waypoint,
+    });
+    try {
+      localStorage.setItem(DISCOVERED_KEY, JSON.stringify(discovered));
+    } catch {
+      // Private mode: kept for this visit only.
+    }
+    return true;
   },
   overview() {
     set({

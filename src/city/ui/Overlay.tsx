@@ -2,13 +2,20 @@
 
 import type { RefObject } from "react";
 import { useCity } from "../state/store";
+import Chat from "./Chat";
+import CityMap from "./CityMap";
+import Discovery from "./Discovery";
 import EconomyPanel from "./EconomyPanel";
 import HoverTip from "./HoverTip";
 import InfoPanel from "./InfoPanel";
-import MonumentList from "./MonumentList";
+import Landing from "./Landing";
+import LifeHud from "./LifeHud";
+import Minimap from "./Minimap";
+import NewLife from "./NewLife";
 import PersonCard from "./PersonCard";
 import { card } from "./styles";
 import TimeControl from "./TimeControl";
+import WalkHud from "./WalkHud";
 
 type Props = {
   compassRef: RefObject<HTMLDivElement | null>;
@@ -19,24 +26,12 @@ export default function Overlay({ compassRef }: Props) {
   const sheet = useCity(
     (s) => s.selected !== null || s.person !== null || s.economyOpen,
   );
+  const walking = useCity((s) => s.walking);
   return (
     <>
-      <header
-        className={`${card} pointer-events-none absolute left-4 top-4 rounded-md px-5 py-4 sm:left-6 sm:top-6`}
-      >
-        <h1 className="text-4xl tracking-[0.28em] text-[var(--ink)] sm:text-5xl">
-          ROMA
-        </h1>
-        <p className="mt-1 font-[family-name:var(--display)] text-xs tracking-[0.22em] text-[var(--terracotta)]">
-          URBS AETERNA · AD 320
-        </p>
-        <p className="mt-2 text-sm italic text-[var(--ink-soft)]">
-          Rome wasn’t built in a day.
-        </p>
-      </header>
-
+      {/* From the sky, a compass; on foot the minimap shows north. */}
       <div
-        className={`${card} pointer-events-none absolute right-4 top-4 flex size-16 items-center justify-center rounded-full sm:right-6 sm:top-6`}
+        className={`${card} pointer-events-none absolute right-4 top-4 ${walking ? "hidden" : "flex"} size-16 items-center justify-center rounded-full sm:right-6 sm:top-6`}
         title="North"
       >
         <div ref={compassRef} className="relative size-12">
@@ -58,15 +53,22 @@ export default function Overlay({ compassRef }: Props) {
         </div>
       </div>
 
-      <MonumentList />
+      <Landing />
       <InfoPanel />
       <EconomyPanel />
       <PersonCard />
       <HoverTip />
       <TimeControl />
+      <WalkHud />
+      <LifeHud />
+      <Minimap />
+      <Discovery />
+      <Chat />
+      <NewLife />
+      <CityMap />
 
       <footer
-        className={`${card} pointer-events-none absolute bottom-4 left-4 rounded-md px-3 py-2 text-xs text-[var(--ink-soft)] sm:bottom-6 sm:left-6 ${sheet ? "max-sm:hidden" : ""}`}
+        className={`${card} pointer-events-none absolute bottom-4 left-4 rounded-md px-3 py-2 text-xs text-[var(--ink-soft)] sm:bottom-6 sm:left-6 ${sheet ? "max-sm:hidden" : ""} ${walking ? "hidden" : ""}`}
       >
         <span className="hidden sm:inline">
           Click a monument to learn its story, or a person to meet them · Drag

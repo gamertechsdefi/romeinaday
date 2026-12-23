@@ -15,6 +15,18 @@ export type Footprint = {
 
 export const FOOTPRINTS: Footprint[] = [
   {
+    // Not ancient: the city's museum, where visits begin (see artifact/).
+    id: "artifact",
+    latin: "Artifact",
+    english: "Artifact, the museum",
+    shape: "rect",
+    x: 490,
+    z: 90,
+    w: 64,
+    d: 44,
+    rot: 0.34,
+  },
+  {
     id: "forum",
     latin: "Forum Romanum",
     english: "Roman Forum",
@@ -44,6 +56,17 @@ export const FOOTPRINTS: Footprint[] = [
     x: 573,
     z: 255,
     r: 135,
+    rot: 0.34,
+  },
+  {
+    id: "ludus",
+    latin: "Ludus Magnus",
+    english: "Great Gladiator School",
+    shape: "rect",
+    x: 820,
+    z: 300,
+    w: 119,
+    d: 97,
     rot: 0.34,
   },
   {

@@ -12,13 +12,16 @@ import {
 } from "three";
 import { AQUEDUCTS } from "../data/city";
 import { FOOTPRINTS } from "../data/footprints";
-import { Builder } from "../kit/builder";
+import { Builder, MATERIALS } from "../kit/builder";
 import { pickPerson } from "../people/picker";
-import { city } from "../state/store";
+import { city, getCity } from "../state/store";
+import { markSolid } from "../walk/solid";
 import { groundAt } from "../world/heightfield";
 import { aqueducts } from "./aqueducts";
 import { circusMaximus, colosseum, marcellus, pompey, stadium } from "./arenas";
+import { artifact } from "./artifact";
 import { capitolium, fora, forum, palatine } from "./heart";
+import { ludusMagnus } from "./ludus";
 import {
   caracalla,
   castra,
@@ -32,9 +35,11 @@ import {
 
 /** How to build each monument, by footprint id. */
 const BUILDERS: Record<string, (b: Builder) => void> = {
+  artifact,
   forum,
   fora,
   colosseum,
+  ludus: ludusMagnus,
   "venus-roma": venusRoma,
   palatine,
   circus: circusMaximus,
@@ -99,6 +104,22 @@ function makeAqueductsPickable(group: Group) {
   }
 }
 
+/**
+ * In the streets the monuments are walked on and bumped into (see
+ * walk/physics): all but their trees and water. Call before the pick proxies
+ * are added, which are not solid.
+ */
+function makeSolid(group: Group) {
+  for (const o of group.children) {
+    const m = o as Mesh;
+    if (!m.isMesh) continue;
+    if (m.material === MATERIALS.foliage || m.material === MATERIALS.water) {
+      continue;
+    }
+    markSolid(m);
+  }
+}
+
 function build() {
   const started = performance.now();
   const groups: Group[] = [];
@@ -112,13 +133,16 @@ function build() {
     g.position.set(f.x, groundAt(f.x, f.z), f.z);
     g.rotation.y = -f.rot;
     g.userData.landmark = f.id;
-    makePickable(g);
+    makeSolid(g);
+    // The museum is entered on foot, not picked from the sky like a monument.
+    if (f.id !== "artifact") makePickable(g);
     groups.push(g);
   }
   const b = new Builder();
   aqueducts(b);
   const aq = b.build("aqueducts");
   aq.userData.landmark = "aqueducts";
+  makeSolid(aq);
   makeAqueductsPickable(aq);
   groups.push(aq);
   return { groups, ms: Math.round(performance.now() - started) };
@@ -129,6 +153,8 @@ function setCursor(cursor: string) {
 }
 
 function over(e: ThreeEvent<PointerEvent>) {
+  // On foot, monuments are walked into, not picked.
+  if (getCity().walking) return;
   e.stopPropagation();
   const id = e.eventObject.userData.landmark as string;
   city.hover(id, e.nativeEvent.clientX, e.nativeEvent.clientY);
@@ -143,7 +169,7 @@ function out(e: ThreeEvent<PointerEvent>) {
 
 function click(e: ThreeEvent<MouseEvent>) {
   // A drag that happened to end on a monument is a camera move, not a pick.
-  if (e.delta > 6) return;
+  if (e.delta > 6 || getCity().walking) return;
   e.stopPropagation();
   // Someone standing in front of the monument is picked first.
   if (pickPerson(e.nativeEvent.clientX, e.nativeEvent.clientY)) return;

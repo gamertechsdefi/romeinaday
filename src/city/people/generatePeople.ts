@@ -19,6 +19,7 @@ import {
 } from "../data/footprints";
 import { TIBER_WIDTH } from "../data/layout";
 import { CELL } from "../districts/generateDistricts";
+import { PALI as LUDUS_PALI, SAND as LUDUS_SAND } from "../landmarks/ludusPlan";
 import { hashCell, mulberry32, type Pt, toWorld } from "../lib/geo";
 import { hilliness, riverDistanceAt, smoothstep } from "../world/heightfield";
 import { distanceToWall, insideWalls } from "../world/wallPath";
@@ -634,6 +635,44 @@ export function generatePeople() {
       lift: seat(o),
       faction,
       tint: rng() < 0.55 ? FACTIONS[faction].cloth : undefined,
+    });
+  }
+
+  // In the Ludus Magnus's arena: gladiators at the training posts and
+  // sparring in pairs, and their trainers walking among them. On the sand,
+  // facing their post or their partner (a standing agent faces along a to b).
+  const ludus = footprint("ludus");
+  const drill = (u: number, v: number, fu: number, fv: number) =>
+    add({
+      role: "gladiator",
+      a: inFrame(ludus, u, v),
+      b: inFrame(ludus, u + fu * 0.01, v + fv * 0.01),
+      speed: 0,
+      group: GROUP.street,
+      start: 7 + rng() * 0.5,
+      end: 15.5 + rng() * 1.5,
+      rank: rng() * 0.3,
+      lift: LUDUS_SAND,
+    });
+  for (const [x, z] of LUDUS_PALI)
+    drill(x - Math.sign(x) * 1.1, z, Math.sign(x), 0);
+  for (const u of [-7, 0, 7]) {
+    for (const v of [-6, 6]) {
+      drill(u - 1.4, v, 1, 0);
+      drill(u + 1.4, v, -1, 0);
+    }
+  }
+  for (const v of [-2, 2]) {
+    add({
+      role: "doctor",
+      a: inFrame(ludus, -12, v),
+      b: inFrame(ludus, 12, v),
+      speed: 0.5 + rng() * 0.2,
+      group: GROUP.street,
+      start: 7,
+      end: 16.5,
+      rank: rng() * 0.3,
+      lift: LUDUS_SAND,
     });
   }
 

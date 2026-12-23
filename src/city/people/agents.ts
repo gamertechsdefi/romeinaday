@@ -25,6 +25,16 @@ export const GROUP = {
 } as const;
 export const GROUP_COUNT = 10;
 
+/** Skin tones, light to dark: an agent's `skin` indexes this. */
+export const SKIN_TONES = [
+  "#d8b08a",
+  "#c9986f",
+  "#b7835b",
+  "#a06e4b",
+  "#86593b",
+  "#6a452e",
+] as const;
+
 export type Agent = {
   kind: Kind;
   role: RoleId;
@@ -65,6 +75,11 @@ let all: Agent[] = [];
 /** Set once the scene has generated the crowd. */
 export function setAgents(agents: Agent[]) {
   all = agents;
+}
+
+/** The whole crowd, in index order (empty until the scene has made it). */
+export function allAgents(): readonly Agent[] {
+  return all;
 }
 
 export function agentAt(index: number): Agent | undefined {

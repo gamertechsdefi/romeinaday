@@ -105,6 +105,19 @@ export const LANDMARKS: Landmark[] = [
     ],
   },
   {
+    id: "ludus",
+    latin: "Ludus Magnus",
+    english: "The Great Gladiator School",
+    built: "c. AD 90, rebuilt c. AD 110",
+    builder: "Domitian; rebuilt by Trajan",
+    story: [
+      "The largest of the four imperial schools for gladiators stands beside the Colosseum, and a tunnel runs from it into the amphitheatre's underground. The men who fight in the games live, eat and train here.",
+      "Round a courtyard, porticoes on two floors open onto some 130 small cells. In the middle is a practice arena, an oval about 63 by 42 metres, with seats for some 3,000 who come to watch the training. A fountain fills each corner of the courtyard.",
+      "Recruits learn under a trainer, the doctor, striking at a wooden post, the palus, with a wooden sword. Constantine has no love for the games, and in AD 325 he will issue an edict against them; but the games will go on in Rome for another century.",
+    ],
+    view: { from: [-0.5, -0.86], distance: 220, elevation: 0.5 },
+  },
+  {
     id: "venus-roma",
     latin: "Templum Veneris et Romae",
     english: "Temple of Venus and Rome",

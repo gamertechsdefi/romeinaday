@@ -13,7 +13,8 @@ import { readHash } from "./lib/hash";
 import Boats from "./people/Boats";
 import People from "./people/People";
 import { pickPerson } from "./people/picker";
-import { city } from "./state/store";
+import { city, useCity } from "./state/store";
+import Walker from "./walk/Walker";
 import Atmosphere from "./world/Atmosphere";
 import DayClock from "./world/DayClock";
 import Effects, { QUALITIES, type Quality } from "./world/Effects";
@@ -74,6 +75,7 @@ function RenderStats() {
 export default function Scene({ compassRef, labelsRef }: Props) {
   // This component only ever renders in the browser (see CityLoader).
   const [pinned] = useState(pinnedQuality);
+  const walking = useCity((s) => s.walking);
   const [quality, setQuality] = useState<Quality>(pinned ?? "high");
   // Step down a tier when frames are slow, back up when there's headroom.
   const adapt = (by: 1 | -1) => {
@@ -124,7 +126,8 @@ export default function Scene({ compassRef, labelsRef }: Props) {
       <Boats />
       <Highlight />
       <LabelProjector layerRef={labelsRef} />
-      <CameraRig compassRef={compassRef} />
+      {/* The street camera follows the player; the sky camera orbits. */}
+      {walking ? <Walker /> : <CameraRig compassRef={compassRef} />}
       <DayClock />
       {quality !== "off" && <Effects quality={quality} />}
       <RenderStats />

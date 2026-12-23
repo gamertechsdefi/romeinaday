@@ -84,7 +84,13 @@ export default function Terrain() {
   const geometry = useMemo(buildTerrain, []);
   return (
     <>
-      <mesh geometry={geometry} receiveShadow castShadow>
+      {/* Solid: walked on in the streets (see walk/physics). */}
+      <mesh
+        geometry={geometry}
+        receiveShadow
+        castShadow
+        userData={{ solid: true }}
+      >
         <meshStandardMaterial vertexColors roughness={0.95} metalness={0} />
       </mesh>
       {PLAIN_STRIPS.map(([x, z, w, d]) => (

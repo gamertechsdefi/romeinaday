@@ -162,8 +162,14 @@ export default function Roads() {
 
   return (
     <>
-      <mesh geometry={built.geometry} material={built.paving} receiveShadow />
-      <primitive object={built.bridgeParts} />
+      {/* Solid: the paving and the bridge decks are walked on. */}
+      <mesh
+        geometry={built.geometry}
+        material={built.paving}
+        receiveShadow
+        userData={{ solid: true }}
+      />
+      <primitive object={built.bridgeParts} userData={{ solid: true }} />
     </>
   );
 }

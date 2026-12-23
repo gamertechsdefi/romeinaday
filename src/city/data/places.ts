@@ -26,6 +26,16 @@ export const PLACES: Place[] = [
     rank: h.seven ? 0 : 1,
   })),
   {
+    key: "artifact",
+    latin: "Artifact",
+    english: "The museum: start here",
+    kind: "area",
+    x: 490,
+    z: 90,
+    lift: 22,
+    rank: 0,
+  },
+  {
     key: "tiber",
     latin: "Tiberis",
     english: "River Tiber",
