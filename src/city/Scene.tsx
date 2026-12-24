@@ -2,7 +2,14 @@
 
 import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  type RefObject,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { NeutralToneMapping } from "three";
 import CameraRig, { FOV } from "./camera/CameraRig";
 import { INITIAL_VIEW } from "./data/layout";
@@ -17,12 +24,15 @@ import { city, useCity } from "./state/store";
 import Walker from "./walk/Walker";
 import Atmosphere from "./world/Atmosphere";
 import DayClock from "./world/DayClock";
-import Effects, { QUALITIES, type Quality } from "./world/Effects";
 import LabelProjector from "./world/LabelProjector";
+import { QUALITIES, type Quality } from "./world/quality";
 import Roads from "./world/Roads";
 import Terrain from "./world/Terrain";
 import Tiber from "./world/Tiber";
 import Walls from "./world/Walls";
+
+/** Comes in after the city; weak devices never need it. */
+const Effects = lazy(() => import("./world/Effects"));
 
 type Props = {
   compassRef: RefObject<HTMLDivElement | null>;
@@ -129,7 +139,11 @@ export default function Scene({ compassRef, labelsRef }: Props) {
       {/* The street camera follows the player; the sky camera orbits. */}
       {walking ? <Walker /> : <CameraRig compassRef={compassRef} />}
       <DayClock />
-      {quality !== "off" && <Effects quality={quality} />}
+      {quality !== "off" && (
+        <Suspense fallback={null}>
+          <Effects quality={quality} />
+        </Suspense>
+      )}
       <RenderStats />
     </Canvas>
   );

@@ -4,23 +4,31 @@
  * a place offers two (the baker's: work, or a loaf).
  */
 
+import { tiedAt } from "../ride/tied";
 import { nextBasket } from "./context";
 import {
   type Action,
   BEDTIME,
   bakeryOpen,
+  HORSE_HIRE,
   type Life,
   loafPrice,
   PAY_PER_SACK,
   quayOpen,
   RENT_WEEK,
+  STABLE_SHUTS,
   STAFF_DISCOUNT,
 } from "./model";
 import { BAKEHOUSE, type Place, placeAt } from "./places";
 import { getLife } from "./store";
 
 type Do = { hint: string; action: Action | null };
-export type Interaction = Do & { alt?: Do };
+export type Interaction = Do & {
+  alt?: Do & {
+    /** Opens the strongbox instead. */
+    box?: true;
+  };
+};
 
 function bakehouse(life: Life, hour: number, wheatIndex: number): Interaction {
   const full = loafPrice(wheatIndex);
@@ -105,13 +113,39 @@ function at(
       return null;
     case "insula":
       if (life.room?.id === place.id) {
+        const alt = {
+          hint: "R · Open your strongbox",
+          action: null,
+          box: true,
+        } as const;
         return hour >= BEDTIME
-          ? { hint: "E · Go up to bed", action: { type: "sleep" } }
-          : { hint: "Your room: come back in the evening", action: null };
+          ? { hint: "E · Go up to bed", action: { type: "sleep" }, alt }
+          : { hint: "Your room: come back in the evening", action: null, alt };
       }
       return {
         hint: `E · Rent a room (${RENT_WEEK} denarii a week)`,
         action: { type: "rentRoom" },
+      };
+    case "rail":
+      if (life.horse || tiedAt(place.id) === 0) return null;
+      return {
+        hint: "Someone's horse, tied up",
+        action: null,
+        alt: { hint: "R · Steal it", action: { type: "stealHorse" } },
+      };
+    case "stable":
+      if (life.horse)
+        return { hint: "Your horse is yours until nightfall", action: null };
+      if (hour >= STABLE_SHUTS)
+        return {
+          hint: "The stable is shut until morning",
+          action: null,
+          alt: { hint: "R · Steal a horse", action: { type: "stealHorse" } },
+        };
+      return {
+        hint: `E · Hire a horse for the day (${HORSE_HIRE} denarii)`,
+        action: { type: "hireHorse" },
+        alt: { hint: "R · Steal a horse", action: { type: "stealHorse" } },
       };
     default:
       return null;

@@ -14,6 +14,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { WATER_LEVEL } from "../data/layout";
 import { getCity } from "../state/store";
+import { BARGES } from "./barges";
 import {
   BARGE_ROUTE,
   LANE_DOWN,
@@ -223,6 +224,7 @@ export default function Boats() {
         const heading = Math.atan2(p.tx * dir, p.tz * dir);
         const x = p.x + p.nx * lane;
         const z = p.z + p.nz * lane;
+        BARGES[h] = { x, z, yaw: heading };
         place(hulls, h++, x, z, heading, scale);
         if (laden) place(cargo, c++, x, z, heading, scale);
       }
@@ -236,10 +238,12 @@ export default function Boats() {
       const x = p.x + p.nx * MOORING;
       const z = p.z + p.nz * MOORING;
       const heading = Math.atan2(-p.tx, -p.tz);
+      BARGES[h] = { x, z, yaw: heading };
       place(hulls, h++, x, z, heading, 1);
       place(cargo, c++, x, z, heading, 1);
     }
 
+    BARGES.length = Math.min(BARGES.length, h);
     hulls.count = h;
     cargo.count = c;
     hulls.instanceMatrix.needsUpdate = true;

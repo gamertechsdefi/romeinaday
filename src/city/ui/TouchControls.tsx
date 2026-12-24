@@ -1,9 +1,22 @@
 "use client";
 
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { DUEL } from "../arena/duel";
+import { CRIME, useCrime } from "../crime/state";
 import { lifeActions, useLife } from "../life/store";
+import { usePlay } from "../play/state";
+import { type HorseState, useHorse } from "../ride/horse";
 import { useCity } from "../state/store";
+import { useSwim } from "../swim/state";
 import { INPUT, releasePad, setTouch } from "../walk/input";
+import { useGuide } from "../xeus/guide";
+import { useArmed } from "./Hints";
 
 /** A thumb resting this near the middle of the pad (of its radius) stands still. */
 const DEAD = 0.2;
@@ -102,6 +115,31 @@ const round =
 const plain =
   "border-[var(--card)]/70 bg-[rgba(43,33,24,0.55)] text-[var(--card)]";
 
+/** The pad on the left, and whatever there is to press on the right. */
+function Controls({ children }: { children: ReactNode }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-5 bottom-6 hidden select-none items-end justify-between [-webkit-touch-callout:none] touch:flex short:bottom-4">
+      <Pad />
+      <div className="relative flex items-end gap-3">{children}</div>
+    </div>
+  );
+}
+
+/** Pressed for as long as the finger is down. */
+const hold = (set: (on: boolean) => void) => ({
+  onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    set(true);
+  },
+  onLostPointerCapture: () => set(false),
+});
+
+const HORSE_DOES: Partial<Record<HorseState, string>> = {
+  riding: "get down",
+  near: "get on",
+  away: "call",
+};
+
 /**
  * Playing with thumbs: a pad to walk on the left, run, jump and eat on the
  * right. Dragging anywhere else looks around, and a pinch zooms. Hidden by
@@ -115,53 +153,154 @@ export default function TouchControls() {
     (s) => s.selected !== null || s.person !== null || s.economyOpen,
   );
   const bread = useLife((s) => (s.living && s.life ? s.life.bread : 0));
+  const horse = HORSE_DOES[useHorse()];
+  const steal = useCrime((s) => s.mark);
+  const foe = useCrime((s) => s.foe);
+  const armed = useArmed();
   const [running, setRunning] = useState(false);
-  if (!ready || sheet) return null;
+  const wet = useSwim((s) => s.wet);
+  const talking = useGuide((g) => g.open);
+  const mode = usePlay((s) => s.mode);
+  const afloat = usePlay((s) => s.afloat);
+  if (!ready || sheet || talking || mode === "table") return null;
 
-  return (
-    <div className="pointer-events-none absolute inset-x-5 bottom-6 hidden select-none items-end justify-between [-webkit-touch-callout:none] touch:flex short:bottom-4">
-      <Pad />
-      <div className="flex items-end gap-3">
-        {bread > 0 && (
-          <button
-            type="button"
-            className={`${round} ${plain} size-14`}
-            onClick={() => lifeActions.act({ type: "eat" })}
-          >
-            EAT
-            <span className="font-sans text-[0.6rem] font-normal opacity-80">
-              {bread} left
-            </span>
-          </button>
-        )}
+  if (mode === "drive")
+    return (
+      <Controls>
         <button
           type="button"
-          aria-pressed={running}
-          className={`${round} size-14 ${
-            running
-              ? "border-[var(--card)] bg-[var(--terracotta)] text-[var(--card)]"
-              : plain
-          }`}
-          onClick={() => {
-            INPUT.run = !running;
-            setRunning(!running);
-          }}
+          aria-label="Whip the horses on: keep it pressed"
+          className={`${round} size-24 border-[var(--card)] bg-[rgba(60,20,16,0.85)] text-base text-[var(--card)] short:size-20`}
+          {...hold((on) => {
+            INPUT.run = on;
+          })}
         >
-          RUN
-          <span className="font-sans text-[0.6rem] font-normal opacity-80">
-            {running ? "on" : "off"}
+          WHIP
+          <span className="font-sans text-[0.62rem] font-normal opacity-85">
+            keep pressed
           </span>
         </button>
+      </Controls>
+    );
+  if (mode === "fight")
+    return (
+      <Controls>
         <button
           type="button"
-          className={`${round} ${plain} size-[4.5rem] text-[0.7rem]`}
+          aria-label="Raise your shield"
+          className={`${round} size-20 border-[var(--card)] bg-[rgba(47,84,112,0.92)] text-xs text-[var(--card)]`}
           onPointerDown={() => {
-            INPUT.jump = true;
+            DUEL.guard = true;
           }}
         >
-          JUMP
+          SHIELD
         </button>
-      </div>
-    </div>
+        <button
+          type="button"
+          aria-label="Strike"
+          className={`${round} mb-6 size-20 border-[var(--card)] bg-[rgba(142,47,37,0.92)] text-xs text-[var(--card)]`}
+          onPointerDown={() => {
+            DUEL.strike = true;
+          }}
+        >
+          STRIKE
+        </button>
+      </Controls>
+    );
+
+  return (
+    <Controls>
+      {foe && (
+        <button
+          type="button"
+          aria-label={`${armed ? "Strike" : "Punch"} ${foe}`}
+          className={`${round} absolute bottom-full right-[5.25rem] mb-[6rem] size-[4.5rem] border-[var(--card)] bg-[rgba(60,20,16,0.9)] text-[var(--card)] short:bottom-0 short:right-full short:mb-0 short:mr-[9rem] short:size-14`}
+          onClick={() => {
+            CRIME.hit = true;
+          }}
+        >
+          {armed ? "STRIKE" : "PUNCH"}
+          <span className="max-w-[3.6rem] truncate short:max-w-[2.7rem] font-sans text-[0.6rem] font-normal opacity-90">
+            {foe}
+          </span>
+        </button>
+      )}
+      {steal && (
+        <button
+          type="button"
+          aria-label={steal}
+          className={`${round} absolute bottom-full right-[5.25rem] mb-3 size-[4.5rem] border-[var(--card)] bg-[rgba(142,47,37,0.85)] text-[var(--card)] short:bottom-0 short:right-full short:mb-0 short:mr-[4.75rem] short:size-14`}
+          onClick={() => {
+            CRIME.press = true;
+          }}
+        >
+          {steal.startsWith("Take")
+            ? "TAKE"
+            : steal.startsWith("Rob")
+              ? "ROB"
+              : "STEAL"}
+          <span className="max-w-[3.6rem] truncate short:max-w-[2.7rem] font-sans text-[0.6rem] font-normal opacity-90">
+            {steal.startsWith("Take")
+              ? "it back"
+              : steal.startsWith("Rob")
+                ? steal.slice(4)
+                : "a purse"}
+          </span>
+        </button>
+      )}
+      {horse && (
+        <button
+          type="button"
+          className={`${round} ${plain} absolute bottom-full right-0 mb-3 size-[4.5rem] short:bottom-0 short:right-full short:mb-0 short:mr-3 short:size-14`}
+          onClick={() => {
+            INPUT.horse = true;
+          }}
+        >
+          HORSE
+          <span className="font-sans text-[0.6rem] font-normal opacity-80">
+            {horse}
+          </span>
+        </button>
+      )}
+      {bread > 0 && (
+        <button
+          type="button"
+          className={`${round} ${plain} size-14`}
+          onClick={() => lifeActions.act({ type: "eat" })}
+        >
+          EAT
+          <span className="font-sans text-[0.6rem] font-normal opacity-80">
+            {bread} left
+          </span>
+        </button>
+      )}
+      <button
+        type="button"
+        aria-pressed={running}
+        className={`${round} size-14 ${
+          running
+            ? "border-[var(--card)] bg-[var(--terracotta)] text-[var(--card)]"
+            : plain
+        }`}
+        onClick={() => {
+          INPUT.run = !running;
+          setRunning(!running);
+        }}
+      >
+        {wet || afloat ? "FAST" : "RUN"}
+        <span className="font-sans text-[0.6rem] font-normal opacity-80">
+          {running ? "on" : "off"}
+        </span>
+      </button>
+      <button
+        type="button"
+        className={`${round} ${plain} size-[4.5rem] text-[0.7rem] ${wet || afloat ? "invisible" : ""}`}
+        onPointerDown={() => {
+          INPUT.jump = true;
+        }}
+      >
+        JUMP
+      </button>
+    </Controls>
   );
 }

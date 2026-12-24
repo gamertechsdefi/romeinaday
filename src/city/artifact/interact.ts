@@ -6,6 +6,8 @@
 import { getLife, lifeActions } from "../life/store";
 import { cityStop } from "../life/travel";
 import { requestWarp } from "../walk/warp";
+import { guide } from "../xeus/guide";
+import { HOST } from "../xeus/state";
 import { ads } from "./ads";
 import { AD_SIZES, AD_SLOTS, EXHIBITS, HALL_X, HALL_Z, toLocal } from "./plan";
 
@@ -29,6 +31,11 @@ function open(href: string) {
 export function museumAt(x: number, z: number): MuseumDo | null {
   const p = toLocal(x, z);
   if (Math.abs(p.x) > HALL_X + 0.5 || Math.abs(p.z) > HALL_Z + 0.5) return null;
+  if (Math.hypot(p.x - HOST.x, p.z - HOST.z) < HOST.reach)
+    return {
+      hint: "E · Speak with Xeus Augustus",
+      run: () => guide.ask(true),
+    };
   for (const e of EXHIBITS) {
     if (Math.hypot(p.x - e.x, p.z - e.z) < 1.9)
       return { hint: `E · Go to ${e.name}`, run: () => goTo(e.to) };

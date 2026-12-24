@@ -9,10 +9,13 @@ import {
   Sprite,
   SpriteMaterial,
 } from "three";
+import { AFT } from "../boat/boat";
+import { FLEET } from "../boat/fleet";
+import { DOWN_S } from "../crime/rules";
+import { isThief } from "../crime/state";
 import type { Character } from "../life/model";
 import {
   isAsleep,
-  nameOf,
   placeOf,
   type Remote,
   remote,
@@ -20,11 +23,11 @@ import {
   useSeen,
 } from "../net/presence";
 import { FLAG } from "../net/protocol";
+import { dropHorse, herd } from "../ride/herd";
+import { SADDLE } from "../ride/horse";
+import { swims } from "../swim/place";
 import Citizen, { newPose } from "./Citizen";
-import { PLAYER } from "./player";
 
-/** At most this many other players drawn in full, the nearest. */
-const MOST = 24;
 /** A line said stays over the speaker's head this long, ms. */
 const SAID_FOR = 6000;
 
@@ -98,13 +101,23 @@ function Other({ id }: { id: string }) {
     [tag],
   );
 
-  useFrame(() => {
+  useEffect(
+    () => () => {
+      dropHorse(id);
+      FLEET.delete(id);
+    },
+    [id],
+  );
+
+  useFrame((_, dt) => {
     const g = group.current;
     const rr = remote(id);
     if (!g || !rr) return;
     const s = placeOf(rr, at.current);
     if (!s || isAsleep(s)) {
       g.visible = false;
+      dropHorse(id);
+      FLEET.delete(id);
       return;
     }
     g.visible = true;
@@ -113,12 +126,52 @@ function Other({ id }: { id: string }) {
     const p = pose.current;
     p.speed = s.speed;
     p.airborne = (s.flags & FLAG.airborne) !== 0;
-    p.sit = (s.flags & FLAG.sitting) !== 0;
+    p.swim = swims(s.y);
+    const boat =
+      (s.flags & FLAG.riding) !== 0 && (s.flags & FLAG.sitting) !== 0;
+    p.sit = (s.flags & FLAG.sitting) !== 0 && !boat;
     p.load = (s.flags & FLAG.sack) !== 0;
     p.basket = (s.flags & FLAG.basket) !== 0;
+    // On horseback: their horse under them, and they rise with it.
+    const riding = (s.flags & FLAG.riding) !== 0 && !boat;
+    if (boat) {
+      // They stand at its stern.
+      const go = Math.min(1, s.speed / 3);
+      const was = FLEET.get(id)?.oar ?? 0;
+      const round = was + dt * (1.2 + s.speed) * Math.min(1, go * 3);
+      FLEET.set(id, {
+        x: s.x + Math.sin(s.yaw) * AFT,
+        z: s.z + Math.cos(s.yaw) * AFT,
+        yaw: s.yaw,
+        speed: s.speed,
+        oar: round,
+      });
+      p.oar = { round, go };
+      p.speed = 0;
+    } else {
+      FLEET.delete(id);
+      p.oar = null;
+    }
+    p.ride = riding ? 1 : 0;
+    p.gallop = Math.min(1, Math.max(0, (s.speed - 5) / 4));
+    p.lift = 0;
+    p.strike = rr.struck;
+    p.weapon = rr.weapon;
+    p.fallen = Date.now() - rr.fell < DOWN_S * 1000;
+    if (riding) {
+      const horse = herd().put(id, s, rr.who.n, dt);
+      p.lift = SADDLE + horse.rise;
+      p.tilt = horse.tilt;
+    } else dropHorse(id);
+    tag.sprite.position.y = 2.25 + p.lift;
     const said =
       rr.said && Date.now() - rr.said.at < SAID_FOR ? rr.said.text : null;
-    tag.draw(rr.who?.name ?? nameOf(id) ?? "", said);
+    const name = isThief(id)
+      ? `${rr.who.name} · has your money`
+      : s.flags & FLAG.wanted
+        ? `${rr.who.name} · wanted`
+        : rr.who.name;
+    tag.draw(name, said);
   });
 
   return (
@@ -131,24 +184,12 @@ function Other({ id }: { id: string }) {
   );
 }
 
-/** The other players in sight, in the same instance of the city. */
+/** The nearest other players in the same instance of the city. */
 export default function Others() {
   const seen = useSeen();
-  const near = useMemo(() => {
-    const at: Sample = { t: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, flags: 0 };
-    return seen
-      .map((id) => {
-        const r = remote(id);
-        const s = r ? placeOf(r, at) : null;
-        return { id, d: s ? Math.hypot(s.x - PLAYER.x, s.z - PLAYER.z) : 1e9 };
-      })
-      .sort((a, b) => a.d - b.d)
-      .slice(0, MOST)
-      .map((o) => o.id);
-  }, [seen]);
   return (
     <>
-      {near.map((id) => (
+      {seen.map((id) => (
         <Other key={id} id={id} />
       ))}
     </>

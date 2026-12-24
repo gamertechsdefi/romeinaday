@@ -1,0 +1,36 @@
+# Builds the game server and puts it live. Started by hand: Actions → Game
+# server → Run workflow. Players are cut off for a minute or so, and reconnect.
+name: Game server
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: game-server
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The AWS role only trusts main.
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/roma-game
+        run: |
+          docker build -f server/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+      - name: Restart the server on it
+        run: |
+          aws ecs update-service --cluster roma --service roma-game --force-new-deployment > /dev/null
+          aws ecs wait services-stable --cluster roma --services roma-game

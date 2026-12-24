@@ -1,5 +1,5 @@
 /**
- * Builds public/models/citizen.glb, the walker's body, from two CC0 packs by
+ * Builds src/city/walk/models/citizen.glb, the walker's body, from two CC0 packs by
  * Quaternius (https://quaternius.com), which are not kept in the repository:
  *
  * - Universal Base Characters [Standard]: the body, eyes and eyebrows, and
@@ -38,6 +38,7 @@ import {
 } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
+import { shrink } from "./shrink-citizen.mjs";
 
 const [charactersDir, animationsDir] = process.argv.slice(2);
 if (!charactersDir || !animationsDir) {
@@ -50,7 +51,7 @@ if (!charactersDir || !animationsDir) {
 const CHARS = join(charactersDir, "Base Characters/Godot - UE");
 const HAIRS = join(charactersDir, "Hairstyles/Origin at 0/glTF (Godot)");
 const CLIPS = join(animationsDir, "Unreal-Godot/UAL1_Standard.glb");
-const MODELS = new URL("../public/models/", import.meta.url).pathname;
+const MODELS = new URL("../src/city/walk/models/", import.meta.url).pathname;
 
 /**
  * The two bodies. The man carries the clips; the woman's file has none, and
@@ -234,6 +235,7 @@ async function build({ body, hairs, clips, out }) {
     // (EXT_meshopt_compression, which drei's useGLTF decodes).
     meshopt({ encoder: MeshoptEncoder, level: "high" }),
   );
+  await shrink(doc);
 
   const path = join(MODELS, out);
   await io.write(path, doc);

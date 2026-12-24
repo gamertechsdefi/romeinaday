@@ -1,11 +1,13 @@
 /**
- * The other players, as the server last described them: who they are, and
+ * The other players, as the server last described them: who the nearest are, and
  * a short history of where they were, for drawing them a little in the past
  * and moving them smoothly between snapshots. Plain objects read each frame;
  * React only hears when the set of players seen changes.
  */
 import { useSyncExternalStore } from "react";
-import { FLAG, type PublicPlayer, type Seen } from "./protocol";
+import type { WeaponId } from "../crime/kit";
+import { FLAG, NEAR_RATE, type PublicPlayer } from "./protocol";
+import { type FarPlayer, unpackFar, unpackNear } from "./wire";
 
 export type Sample = {
   t: number;
@@ -19,17 +21,24 @@ export type Sample = {
 
 export type Remote = {
   id: string;
-  who: PublicPlayer | null;
+  who: PublicPlayer;
   samples: Sample[];
   /** The last thing they said, and when (local ms). */
   said: { text: string; at: number } | null;
+  /** When they last struck someone, and last fell dead, local ms. */
+  struck: number;
+  fell: number;
+  /** What was in their hand for it; null for a fist. */
+  weapon: WeaponId | null;
 };
 
 /** Drawn this far behind the server's clock, to have two samples to blend. */
-export const DELAY_MS = 150;
+export const DELAY_MS = 300;
 
 const remotes = new Map<string, Remote>();
-const roster = new Map<string, PublicPlayer>();
+/** Those met so far, by the number the packed messages use. */
+const known = new Map<number, PublicPlayer>();
+let far: FarPlayer[] = [];
 let seenIds: string[] = [];
 const listeners = new Set<() => void>();
 /** Server time minus local time, ms. */
@@ -47,48 +56,89 @@ export function serverNow() {
   return Date.now() + offset;
 }
 
-export function resetPresence(players: PublicPlayer[] = []) {
+/** How many players are at the show this one is at; else null. */
+let watching: number | null = null;
+export const getWatching = () => watching;
+export const onWatching = subscribe;
+export function setWatching(n: number | null) {
+  watching = n;
+  changed();
+}
+
+export function resetPresence() {
+  watching = null;
   remotes.clear();
-  roster.clear();
-  for (const p of players) roster.set(p.id, p);
+  known.clear();
+  far = [];
   seenIds = [];
   changed();
 }
 
-export function playerJoined(p: PublicPlayer) {
-  roster.set(p.id, p);
-  const r = remotes.get(p.id);
-  if (r) r.who = p;
+/** The ids of those near enough to be drawn. */
+export const seenPlayers = () => seenIds;
+
+/** Players newly near: their names and looks. A number may be used again. */
+export function introduce(players: PublicPlayer[]) {
+  for (const p of players) known.set(p.n, p);
 }
 
-export function playerLeft(id: string) {
-  roster.delete(id);
-  if (remotes.delete(id)) {
-    seenIds = seenIds.filter((x) => x !== id);
-    changed();
-  }
-}
+/** Between two updates, ms; a longer gap means they stood still meanwhile. */
+const STEP_MS = 1000 / NEAR_RATE;
 
-export function snapshot(t: number, seen: Seen[]) {
-  const ids: string[] = [];
-  for (const [id, x, y, z, yaw, speed, flags] of seen) {
-    ids.push(id);
-    let r = remotes.get(id);
+export function nearPlayers(packed: string) {
+  const { t, full, players } = unpackNear(packed);
+  const ids = new Set<string>();
+  for (const { n, ...at } of players) {
+    const who = known.get(n);
+    if (!who) continue;
+    ids.add(who.id);
+    let r = remotes.get(who.id);
     if (!r) {
-      r = { id, who: roster.get(id) ?? null, samples: [], said: null };
-      remotes.set(id, r);
+      r = {
+        id: who.id,
+        who,
+        samples: [],
+        said: null,
+        struck: 0,
+        fell: 0,
+        weapon: null,
+      };
+      remotes.set(who.id, r);
     }
-    r.samples.push({ t, x, y, z, yaw, speed, flags });
-    if (r.samples.length > 20) r.samples.splice(0, r.samples.length - 20);
+    const last = r.samples.at(-1);
+    // Still until just now: start from there, or they'd slide over slowly.
+    if (last && t - last.t > STEP_MS * 2.5)
+      r.samples.push({ ...last, t: t - STEP_MS });
+    r.samples.push({ t, ...at });
+    if (r.samples.length > 12) r.samples.splice(0, r.samples.length - 12);
   }
-  // Out of sight: forgotten until seen again.
-  for (const id of remotes.keys()) if (!ids.includes(id)) remotes.delete(id);
-  const same =
-    ids.length === seenIds.length && ids.every((id, i) => id === seenIds[i]);
-  if (!same) {
-    seenIds = ids;
+  // Only a full list says who is no longer near. They stay on the map, where
+  // last seen, until its next update.
+  if (full)
+    for (const [id, r] of remotes) {
+      if (ids.has(id)) continue;
+      remotes.delete(id);
+      const last = r.samples.at(-1);
+      if (last && !far.some((p) => p.n === r.who.n))
+        far = [...far, { n: r.who.n, x: last.x, z: last.z }];
+    }
+  const now = [...remotes.keys()];
+  if (now.length !== seenIds.length || now.some((id, i) => id !== seenIds[i])) {
+    seenIds = now;
     changed();
   }
+}
+
+export function farPlayers(packed: string) {
+  far = unpackFar(packed);
+}
+
+/** The rest of the city's players, for the map: up to half a minute old. */
+export function farDots() {
+  return far.filter((p) => {
+    const who = known.get(p.n);
+    return !who || !remotes.has(who.id);
+  });
 }
 
 export function said(from: string, text: string) {
@@ -96,12 +146,24 @@ export function said(from: string, text: string) {
   if (r) r.said = { text, at: Date.now() };
 }
 
-export function remote(id: string) {
-  return remotes.get(id);
+/** One player near has struck another. */
+export function blow(
+  from: string,
+  to: string,
+  left: number,
+  weapon: WeaponId | null,
+) {
+  const a = remotes.get(from);
+  if (a) {
+    a.struck = Date.now();
+    a.weapon = weapon;
+  }
+  const b = remotes.get(to);
+  if (b && left <= 0) b.fell = Date.now();
 }
 
-export function nameOf(id: string) {
-  return roster.get(id)?.name ?? null;
+export function remote(id: string) {
+  return remotes.get(id);
 }
 
 const turn = (a: number, b: number) =>

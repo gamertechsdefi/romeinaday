@@ -9,6 +9,36 @@
  * accounted for.
  */
 
+import { PAID_WINS, purseFor } from "../arena/bout";
+import { ALL, BIT, FRESH, RESTS, type RoomId } from "../baths/plan";
+import { BOAT_HIRE } from "../boat/boat";
+import { PALMS } from "../circus/drive";
+import {
+  bindUp,
+  buy,
+  EMPTY,
+  ITEMS,
+  type ItemId,
+  isItem,
+  type Kit,
+  readKit,
+  sell,
+  type WeaponId,
+  wield,
+} from "../crime/kit";
+import { DAILY, fine, HEAT, hotter, NOTICED } from "../crime/rules";
+import {
+  type Catch,
+  FISH,
+  FULL,
+  howMany,
+  NO_FISH,
+  readCatch,
+  withFish,
+  worth,
+} from "../fish/rules";
+import { PRIZES } from "../swim/race";
+
 export const LIFE_VERSION = 1;
 
 export type Sex = "male" | "female";
@@ -61,6 +91,28 @@ export type Life = {
   trade: Trade | null;
   /** A rented room, paid up to (not including) this day. */
   room: { id: string; until: number } | null;
+  /** A horse hired from a stable, until nightfall. */
+  horse: boolean;
+  /** Not hired but taken: it goes back if the watch catches up. */
+  horseStolen: boolean;
+  /** A skiff hired from a landing, until nightfall. */
+  boat: boolean;
+  /** Fish on the string, to sell or eat. */
+  fish: Catch;
+  /** As a gladiator: passed the school's practice, and fights won. */
+  arms: { trained: boolean; won: number };
+  /** How much the watch wants them, 0..100 (crime/rules.ts). */
+  heat: number;
+  /** People killed since the watch last had nothing against them. */
+  kills: number;
+  /** Stolen denarii still in the purse: theirs once the watch gives up. */
+  loot: number;
+  /** Denarii in the strongbox in their room: no thief gets at them. */
+  box: number;
+  /** Weapons and the like, carried (crime/kit.ts). */
+  kit: Kit;
+  /** Locked up until then, server time, ms; 0 when free. */
+  jail: number;
   /** The city's clock, which only runs while this life is lived. */
   day: number;
   hour: number;
@@ -77,6 +129,15 @@ export type DayTally = {
   sacks: number;
   deliveries: number;
   loaves: number;
+  /** Taken by crime. */
+  stolen: number;
+  /** Prize money from the swimming race. */
+  prizes: number;
+  /** And from driving in the Circus; fights won in the arena. */
+  palms: number;
+  wins: number;
+  /** Which of the baths' waters they have been in (baths/plan.ts BIT). */
+  washed: number;
 };
 
 const NEW_DAY: DayTally = {
@@ -85,6 +146,11 @@ const NEW_DAY: DayTally = {
   sacks: 0,
   deliveries: 0,
   loaves: 0,
+  stolen: 0,
+  prizes: 0,
+  palms: 0,
+  wins: 0,
+  washed: 0,
 };
 
 /* ------------------------------------------------------------ the rules */
@@ -102,9 +168,14 @@ export const BASKET_PER_METRES = 70;
 export const STAFF_DISCOUNT = 0.5;
 /** A two-pound loaf, a working man's day's bread in two of them. */
 export const LOAF_FOOD = 45;
+/** One fish, fried. */
+const FISH_FOOD = 25;
 /** A room in an insula, a week paid in advance. */
 export const RENT_WEEK = 21;
 export const RENT_DAYS = 7;
+/** A saddle horse for the rest of the day; the stables shut before dusk. */
+export const HORSE_HIRE = 4;
+export const STABLE_SHUTS = 18;
 /** Sleep is for the evening. */
 export const BEDTIME = 16;
 /** What a newcomer arrives with. */
@@ -130,6 +201,17 @@ export type PlaceKind =
   | "bakery"
   | "customer"
   | "insula"
+  | "stable"
+  /** Horses tied up in the street. */
+  | "rail"
+  | "watch"
+  | "shop"
+  /** Where skiffs are let. */
+  | "boats"
+  /** Good water to fish. */
+  | "fishing"
+  | "fishmonger"
+  | "tavern"
   | "home";
 
 export type Context = {
@@ -144,6 +226,10 @@ export type Context = {
   bakehouse?: string;
   /** The next basket the baker has ready, if the player asks for one. */
   delivery?: Basket;
+  /** In the saddle: work and trade are for people on foot. */
+  riding?: boolean;
+  /** Two throws of the dice, 0..1, made by whoever holds the life. */
+  luck?: [number, number];
   /** For travel: how far, to where, and when the day ends. */
   travel?: { to: string; metres: number; lastHour: number };
 };
@@ -157,6 +243,18 @@ export type Action =
   | { type: "takeBasket" }
   | { type: "deliverBasket" }
   | { type: "rentRoom" }
+  | { type: "hireHorse" }
+  | { type: "stealHorse" }
+  | { type: "hireBoat" }
+  | { type: "sellFish" }
+  | { type: "cookFish" }
+  | { type: "pickPocket" }
+  | { type: "caught" }
+  /** Denarii into the strongbox at home, or, below zero, out of it. */
+  | { type: "strongbox"; amount: number }
+  | { type: "buy" | "sell"; item: ItemId }
+  | { type: "wield"; item: WeaponId | null }
+  | { type: "bandage" }
   | { type: "sleep" }
   | { type: "travel"; mode: TravelMode };
 
@@ -170,6 +268,8 @@ export type Event = {
   amount?: number;
   /** The day is over: the caller moves the city on (see endDay). */
   endDay?: boolean;
+  /** It went badly. */
+  bad?: boolean;
   /** The clock moves on by this many hours, and the player arrives `to`. */
   travel?: { hours: number; to: string };
 };
@@ -182,7 +282,12 @@ function fail(reason: string): Result {
   return { ok: false, reason };
 }
 
-function pay(life: Life, ctx: Context, amount: number, what: string): Life {
+export function pay(
+  life: Life,
+  ctx: { day: number; hour: number },
+  amount: number,
+  what: string,
+): Life {
   const entry: LedgerEntry = {
     id: life.nextEntry,
     day: ctx.day,
@@ -232,17 +337,25 @@ const WALK_MPS = 1.3;
 const STREETS = 1.35;
 /** Litter bearers go no faster, but the passenger rests. */
 const LITTER_MPS = 1.2;
+/** A horse at a walk and a trot, through the crowds. */
+const RIDE_MPS = 2.8;
 /** A litter's hire: a fare, and so much for each stretch of the way. */
 export const LITTER_FARE = 2;
 export const LITTER_PER_METRES = 400;
 
 /** How long a journey takes, in clock hours, and what it costs. */
-export function journey(metres: number, mode: TravelMode) {
+export function journey(metres: number, mode: TravelMode, horse = false) {
   const way = metres * STREETS;
-  const hours = way / (mode === "foot" ? WALK_MPS : LITTER_MPS) / 3600;
+  const pace = mode === "litter" ? LITTER_MPS : horse ? RIDE_MPS : WALK_MPS;
+  const hours = way / pace / 3600;
   const price =
     mode === "litter" ? LITTER_FARE + Math.round(way / LITTER_PER_METRES) : 0;
   return { hours, price };
+}
+
+/** Whether this life has a horse, and its hands free to ride it. */
+export function canRide(life: Life) {
+  return life.horse && !life.carrying && !life.basket;
 }
 
 /** Whether the barges are being unloaded at this hour. */
@@ -250,8 +363,29 @@ export function quayOpen(hour: number) {
   return hour >= QUAY_HOURS[0] && hour < QUAY_HOURS[1];
 }
 
+/** What can't be done with the watch looking for you, and why. */
+const WANTED: Partial<Record<Action["type"], string>> = {
+  sleep: "Not with the watch at your heels",
+  travel: "Lose the watch first",
+  strongbox: "Not with the watch at your heels",
+  hireHorse: "The groom wants no trouble with the watch",
+  takeWork: "No one hires a thief on the run",
+  hireBoat: "The boatman wants no trouble with the watch",
+};
+
 /** Apply one action. Pure: the same life, action and context give the same result. */
 export function apply(life: Life, action: Action, ctx: Context): Result {
+  if (life.heat > 0 && WANTED[action.type])
+    return fail(WANTED[action.type] as string);
+  if (
+    ctx.riding &&
+    action.type !== "travel" &&
+    action.type !== "eat" &&
+    action.type !== "bandage" &&
+    action.type !== "wield" &&
+    action.type !== "caught"
+  )
+    return fail("Get down from your horse first");
   switch (action.type) {
     case "takeWork": {
       if (life.trade === action.trade)
@@ -336,7 +470,8 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
       if (!t) return fail("Where to?");
       if (life.carrying)
         return fail("Hand in the sack first: it is the guild's");
-      const { hours, price } = journey(t.metres, action.mode);
+      const rides = action.mode === "foot" && canRide(life);
+      const { hours, price } = journey(t.metres, action.mode, rides);
       if (ctx.hour + hours >= t.lastHour)
         return fail("You wouldn't get there before dark");
       if (life.denarii < price)
@@ -345,9 +480,9 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
       const moved: Life = {
         ...life,
         // On top of the hours' own tiredness (see tick): on foot the way
-        // tires you as much again; carried, you rest a little.
+        // tires you as much again; carried, you rest a little; riding, no more.
         energy: clamp(
-          life.energy - TIRE_PER_HOUR * hours * (walked ? 1 : -1.5),
+          life.energy - TIRE_PER_HOUR * hours * (rides ? 0 : walked ? 1 : -1.5),
         ),
       };
       const done =
@@ -359,9 +494,11 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
         life: done,
         events: [
           {
-            text: walked
-              ? `You walk there: ${time} through the streets`
-              : `Bearers carry you there in ${time}`,
+            text: rides
+              ? `You ride there: ${time} through the streets`
+              : walked
+                ? `You walk there: ${time} through the streets`
+                : `Bearers carry you there in ${time}`,
             amount: price > 0 ? -price : undefined,
             travel: { hours, to: t.to },
           },
@@ -454,6 +591,212 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
         ],
       };
     }
+    case "buy":
+    case "sell": {
+      if (ctx.place !== "shop") return fail("Find an armourer first");
+      if (!isItem(action.item)) return fail("They have no such thing");
+      const buying = action.type === "buy";
+      const deal = buying
+        ? buy(life.kit, life.denarii, action.item)
+        : sell(life.kit, action.item);
+      if (!deal.ok) return deal;
+      const { name } = ITEMS[action.item];
+      return {
+        ok: true,
+        life: {
+          ...pay(
+            life,
+            ctx,
+            -deal.cost,
+            `${name}, ${buying ? "bought" : "sold"}`,
+          ),
+          kit: deal.kit,
+        },
+        events: [
+          {
+            text: buying ? `${name}: yours` : `${name}: sold`,
+            amount: -deal.cost,
+          },
+        ],
+      };
+    }
+    case "wield": {
+      const deal = wield(life.kit, action.item);
+      return deal.ok
+        ? { ok: true, life: { ...life, kit: deal.kit }, events: [] }
+        : deal;
+    }
+    case "bandage": {
+      const deal = bindUp(life.kit);
+      return deal.ok
+        ? {
+            ok: true,
+            life: { ...life, kit: deal.kit },
+            events: [{ text: "You bind your wounds" }],
+          }
+        : deal;
+    }
+    case "strongbox": {
+      const n = action.amount;
+      if (ctx.place !== "home") return fail("Your strongbox is in your room");
+      if (!Number.isSafeInteger(n) || n === 0) return fail("How much?");
+      if (n > life.denarii) return fail("You don't have that much on you");
+      if (-n > life.box) return fail("There is not that much in it");
+      const moved = pay(
+        life,
+        ctx,
+        -n,
+        n > 0 ? "Into the strongbox" : "Out of the strongbox",
+      );
+      return {
+        ok: true,
+        // Neither earned nor spent.
+        life: {
+          ...moved,
+          box: life.box + n,
+          today: life.today,
+          totals: life.totals,
+        },
+        events: [
+          {
+            text: n > 0 ? "Locked away in your room" : "Out of your strongbox",
+            amount: -n,
+          },
+        ],
+      };
+    }
+    case "hireHorse": {
+      if (ctx.place !== "stable") return fail("Horses are let at a stable");
+      if (life.horse) return fail("You already have a horse");
+      if (life.carrying || life.basket)
+        return fail("Finish the work you have in hand first");
+      if (ctx.hour >= STABLE_SHUTS)
+        return fail("The stable is shut: come back in the morning");
+      if (life.denarii < HORSE_HIRE)
+        return fail(`A horse costs ${HORSE_HIRE} denarii for the day`);
+      return {
+        ok: true,
+        life: {
+          ...pay(life, ctx, -HORSE_HIRE, "A horse for the day"),
+          horse: true,
+        },
+        events: [
+          {
+            text: "A saddle horse, yours until nightfall",
+            amount: -HORSE_HIRE,
+          },
+        ],
+      };
+    }
+    case "hireBoat": {
+      if (ctx.place !== "boats") return fail("Skiffs are let at a landing");
+      if (life.boat) return fail("You already have a boat");
+      if (life.carrying || life.basket)
+        return fail("Finish the work you have in hand first");
+      if (life.denarii < BOAT_HIRE)
+        return fail(`A skiff costs ${BOAT_HIRE} denarii for the day`);
+      return {
+        ok: true,
+        life: {
+          ...pay(life, ctx, -BOAT_HIRE, "A skiff for the day"),
+          boat: true,
+        },
+        events: [
+          { text: "A skiff, yours until nightfall", amount: -BOAT_HIRE },
+        ],
+      };
+    }
+    case "sellFish": {
+      if (ctx.place !== "fishmonger") return fail("Find the fishmonger first");
+      const n = howMany(life.fish);
+      if (n < 1) return fail("You have no fish to sell");
+      const sum = worth(life.fish);
+      return {
+        ok: true,
+        life: {
+          ...pay(life, ctx, sum, `${n} fish sold at the Emporium`),
+          fish: NO_FISH,
+        },
+        events: [{ text: "Fresh from the Tiber: sold", amount: sum }],
+      };
+    }
+    case "cookFish": {
+      if (ctx.place !== "fishmonger") return fail("Find the fishmonger first");
+      // The smallest one: the others are worth more.
+      const i = life.fish.findIndex((n) => n > 0);
+      if (i < 0) return fail("You have no fish");
+      if (life.hunger > 90) return fail("You are not hungry");
+      const fish: Catch = [...life.fish];
+      fish[i]--;
+      return {
+        ok: true,
+        life: { ...life, fish, hunger: clamp(life.hunger + FISH_FOOD) },
+        events: [{ text: "He fries it for you, with garum" }],
+      };
+    }
+    case "stealHorse": {
+      if (ctx.place !== "stable" && ctx.place !== "rail")
+        return fail("There is no horse here");
+      if (life.horse) return fail("You already have a horse");
+      if (life.carrying || life.basket) return fail("Your hands are full");
+      return {
+        ok: true,
+        life: {
+          ...life,
+          horse: true,
+          horseStolen: true,
+          heat: hotter(life.heat, HEAT.horse),
+        },
+        events: [{ text: "Stop, thief! That's my horse!", bad: true }],
+      };
+    }
+    case "pickPocket": {
+      if (life.carrying || life.basket) return fail("Your hands are full");
+      if (life.today.stolen >= DAILY)
+        return fail("Everyone is holding on to their purse today");
+      const [a, b] = ctx.luck ?? [1, 0];
+      if (a < NOTICED)
+        return {
+          ok: true,
+          life: { ...life, heat: hotter(life.heat, HEAT.noticed) },
+          events: [{ text: "Thief! They felt your hand", bad: true }],
+        };
+      const got = 1 + Math.floor(b * 4);
+      return {
+        ok: true,
+        life: {
+          ...steal(life, ctx, got, "A purse picked in the street"),
+          heat: hotter(life.heat, HEAT.picked),
+        },
+        events: [
+          { text: "Their purse is lighter, yours heavier", amount: got },
+        ],
+      };
+    }
+    case "caught": {
+      if (life.heat <= 0) return fail("The watch has nothing against you");
+      const owed = fine(life.denarii, life.loot, life.heat);
+      const sum = owed.back + owed.fine;
+      const done =
+        sum > 0 ? pay(life, ctx, -sum, "Taken by the city watch") : life;
+      return {
+        ok: true,
+        life: {
+          ...done,
+          heat: 0,
+          loot: 0,
+          horse: life.horse && !life.horseStolen,
+          horseStolen: false,
+        },
+        events: [
+          {
+            text: "The watch has you: a fine, and the cells",
+            amount: sum > 0 ? -sum : undefined,
+            bad: true,
+          },
+        ],
+      };
+    }
     case "sleep": {
       if (ctx.place !== "home") return fail("You sleep in your own room");
       if (ctx.hour < BEDTIME) return fail("Too early to sleep");
@@ -464,6 +807,126 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
       };
     }
   }
+}
+
+/** What a place in the race still brings, `won` already this day: the best
+ * place of the day is paid for, not every race. */
+export function prizeLeft(place: number, won: number) {
+  return Math.max(0, (PRIZES[place - 1] ?? 0) - won);
+}
+
+/** Tired by the race, and paid for the place. */
+export const RACE_TIRES = 6;
+export function raced(
+  life: Life,
+  ctx: { day: number; hour: number },
+  place: number,
+): { life: Life; prize: number } {
+  const prize = prizeLeft(place, life.today.prizes);
+  const paid =
+    prize > 0 ? pay(life, ctx, prize, "Prize in the swimming race") : life;
+  return {
+    prize,
+    life: {
+      ...paid,
+      energy: clamp(paid.energy - RACE_TIRES),
+      today: { ...paid.today, prizes: paid.today.prizes + prize },
+    },
+  };
+}
+
+/** The same for a place among the chariots. */
+export const palmLeft = (place: number, won: number) =>
+  Math.max(0, (PALMS[place - 1] ?? 0) - won);
+const DRIVE_TIRES = 10;
+export function drove(
+  life: Life,
+  ctx: { day: number; hour: number },
+  place: number,
+): { life: Life; prize: number } {
+  const prize = palmLeft(place, life.today.palms);
+  const paid =
+    prize > 0 ? pay(life, ctx, prize, "Prize in the chariot race") : life;
+  return {
+    prize,
+    life: {
+      ...paid,
+      energy: clamp(paid.energy - DRIVE_TIRES),
+      today: { ...paid.today, palms: paid.today.palms + prize },
+    },
+  };
+}
+
+/** What a win at this level of the arena brings, after so many this day. */
+export const winPays = (level: number, wins: number) =>
+  level > 0 && wins < PAID_WINS ? purseFor(level) : 0;
+const FIGHT_TIRES = 8;
+/** After a fight: level 0 is practice at the school. */
+export function fought(
+  life: Life,
+  ctx: { day: number; hour: number },
+  level: number,
+  won: boolean,
+): { life: Life; prize: number } {
+  const prize = won ? winPays(level, life.today.wins) : 0;
+  const paid =
+    prize > 0 ? pay(life, ctx, prize, "A win in the Colosseum") : life;
+  const match = won && level > 0 ? 1 : 0;
+  return {
+    prize,
+    life: {
+      ...paid,
+      energy: clamp(paid.energy - (level ? FIGHT_TIRES : FIGHT_TIRES / 2)),
+      arms: {
+        trained: paid.arms.trained || won,
+        won: paid.arms.won + match,
+      },
+      today: { ...paid.today, wins: paid.today.wins + match },
+    },
+  };
+}
+
+/** One more on the string, if there is room. */
+export const caughtFish = (life: Life, i: number): Life =>
+  howMany(life.fish) >= FULL || !FISH[i]
+    ? life
+    : { ...life, fish: withFish(life.fish, i) };
+
+/** A second in the water of the baths. */
+export const soaked = (life: Life): Life => ({
+  ...life,
+  energy: clamp(life.energy + RESTS),
+});
+/** Long enough in one room's water for it to count. */
+export function washed(
+  life: Life,
+  room: RoomId,
+): { life: Life; fresh: boolean } {
+  const all = life.today.washed | BIT[room];
+  const fresh = all === ALL && life.today.washed !== ALL;
+  return {
+    fresh,
+    life: {
+      ...life,
+      energy: clamp(life.energy + (fresh ? FRESH : 0)),
+      today: { ...life.today, washed: all },
+    },
+  };
+}
+
+/** Stolen money: in the purse, but the watch would have it back. */
+export function steal(
+  life: Life,
+  ctx: { day: number; hour: number },
+  amount: number,
+  what: string,
+): Life {
+  const done = pay(life, ctx, amount, what);
+  return {
+    ...done,
+    loot: life.loot + amount,
+    today: { ...done.today, stolen: done.today.stolen + amount },
+  };
 }
 
 /** Asleep in your room by day: rest comes back this fast, and hunger slows. */
@@ -527,6 +990,15 @@ export function endDay(
       energy: ctx.home ? 100 : 60,
       hunger: clamp(life.hunger - 10),
       room: roomLost ? null : life.room,
+      // The groom fetches it in the evening.
+      horse: false,
+      horseStolen: false,
+      boat: false,
+      // Yesterday's catch is for the cats.
+      fish: NO_FISH,
+      // By morning the watch has other things to do.
+      heat: 0,
+      loot: 0,
       today: NEW_DAY,
       totals: { ...life.totals, days: life.totals.days + 1 },
     },
@@ -552,6 +1024,17 @@ export function newLife(
     basket: null,
     trade: null,
     room: null,
+    horse: false,
+    horseStolen: false,
+    boat: false,
+    fish: NO_FISH,
+    arms: { trained: false, won: 0 },
+    heat: 0,
+    kills: 0,
+    loot: 0,
+    box: 0,
+    kit: EMPTY,
+    jail: 0,
     day: ctx.day,
     hour: ctx.hour,
     at,
@@ -561,7 +1044,7 @@ export function newLife(
   };
   const funded = pay(
     life,
-    { day: ctx.day, hour: ctx.hour, wheatIndex: 1, place: null },
+    { day: ctx.day, hour: ctx.hour },
     START_DENARII,
     "Savings brought to Rome",
   );
@@ -592,10 +1075,21 @@ export function readLife(raw: unknown): Life | null {
   const l = raw as Life | null;
   if (!l || typeof l !== "object" || l.version !== LIFE_VERSION) return null;
   if (typeof l.denarii !== "number" || !l.character?.name) return null;
-  // Lives saved before the baker's trade.
+  // Lives saved before the baker's trade, and before the stables.
   return {
     ...l,
     basket: l.basket ?? null,
+    horse: l.horse ?? false,
+    horseStolen: l.horseStolen ?? false,
+    boat: l.boat ?? false,
+    fish: readCatch(l.fish),
+    arms: { trained: l.arms?.trained === true, won: l.arms?.won ?? 0 },
+    heat: l.heat ?? 0,
+    kills: l.kills ?? 0,
+    loot: l.loot ?? 0,
+    box: l.box ?? 0,
+    kit: readKit(l.kit),
+    jail: l.jail ?? 0,
     today: { ...NEW_DAY, ...l.today },
     totals: { ...l.totals, deliveries: l.totals.deliveries ?? 0 },
   };

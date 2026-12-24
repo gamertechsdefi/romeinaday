@@ -14,8 +14,14 @@ import {
   MeshStandardMaterial,
   type Object3D,
 } from "three";
+import { venueIn } from "../arena/venues";
+import { brawl, FOES, type Foe, LIES_S, provoke } from "../crime/brawl";
+import { GUARDS } from "../crime/chase";
+import { CRIME, jailed, laidLow } from "../crime/state";
 import { type Agent, allAgents } from "../people/agents";
+import { roleOf } from "../people/identity";
 import { agentOut, PEOPLE_STATE } from "../people/motion";
+import { RIDERS } from "../ride/riders-out";
 import { groundAt } from "../world/heightfield";
 import {
   CITIZEN_FEMALE_URL,
@@ -31,6 +37,7 @@ import {
   type Sex,
   WALK_CLIP,
 } from "./body";
+import { fists } from "./fists";
 import type { Walk } from "./physics";
 import { PLAYER } from "./player";
 
@@ -73,7 +80,49 @@ const RUDIS = (() => {
   };
 })();
 
+/** The one nearest the player, by their number in the crowd; -1 for no one. */
+export const STREET = { i: -1, d: Number.POSITIVE_INFINITY, time: 0 };
+/** Where someone in the crowd is now, on the ground plane. */
+export function personAt(i: number) {
+  const f = FOES.get(i);
+  if (f) return f.mode === "dead" ? null : { x: f.x, z: f.z };
+  const a = allAgents()[i];
+  if (!a || !agentOut(a)) return null;
+  const p = place(a, STREET.time);
+  return { x: p.x, z: p.z };
+}
+
+/** Whom a player may rob or strike: grown people, not in the arena. */
+const fairGame = (a: Agent) =>
+  a.role !== "gladiator" && roleOf(a.role).status !== "child";
+
+/** Struck, or robbed and aware of it: they are in it now. */
+export function turnOn(i: number) {
+  const a = allAgents()[i];
+  if (!a || !fairGame(a)) return null;
+  return provoke(i, a, place(a, STREET.time), PEOPLE_STATE.hour);
+}
+
+/** Where they are: on their walk, or wherever a fight has taken them. */
+function whereNow(i: number, a: Agent, time: number) {
+  const f = FOES.get(i);
+  if (!f) return place(a, time);
+  at.x = f.x;
+  at.z = f.z;
+  at.dx = f.dx;
+  at.dz = f.dz;
+  at.moving = f.speed > 0.3;
+  return at;
+}
+
 type Slot = {
+  /** The body and its bones, for posing by hand. */
+  body: Parameters<typeof fists>[0];
+  /** Fists up, 0..1; and seconds into a punch. */
+  guard: number;
+  punch: number;
+  blows: number;
+  fall: number;
   sex: Sex;
   model: Object3D;
   mixer: AnimationMixer;
@@ -153,10 +202,12 @@ function place(a: Agent, time: number) {
 
 /** Which clips an agent should be showing, as weights in CLIPS order. */
 const WANT = CLIPS.map(() => 0);
-function wanted(a: Agent, moving: boolean, striking: boolean) {
+function wanted(a: Agent, moving: boolean, striking: boolean, foe?: Foe) {
   WANT.fill(0);
-  if (moving) WANT[WALK] = 1;
-  else if (a.role === "gladiator") WANT[striking ? STRIKE : GUARD] = 1;
+  if (striking) WANT[STRIKE] = 1;
+  else if (moving) WANT[WALK] = 1;
+  else if (a.role === "gladiator") WANT[GUARD] = 1;
+  else if (foe?.mode === "fight") WANT[IDLE] = 1;
   else if (pick(a.seed, 5) < 0.45) WANT[TALK] = 1;
   else WANT[IDLE] = 1;
   return WANT;
@@ -195,10 +246,13 @@ function makeSlot(kit: Kit, a: Agent | undefined): Slot {
       };
   const body = dress(kit, look);
   const model = new Group();
+  model.rotation.order = "YXZ";
   model.add(body);
   model.visible = false;
   const casters: Object3D[] = [];
+  const bone: Record<string, Object3D> = {};
   body.traverse((o) => {
+    bone[o.name] ??= o;
     if (o.castShadow) casters.push(o);
   });
   const mixer = new AnimationMixer(body);
@@ -214,6 +268,11 @@ function makeSlot(kit: Kit, a: Agent | undefined): Slot {
   sword.visible = false;
   body.getObjectByName("hand_r")?.add(sword);
   return {
+    body: { model: body, bone },
+    guard: 0,
+    punch: PUNCH,
+    blows: 0,
+    fall: 0,
     sex: kit.sex,
     model,
     mixer,
@@ -229,6 +288,9 @@ function makeSlot(kit: Kit, a: Agent | undefined): Slot {
     owed: 0,
   };
 }
+
+/** Seconds a passer-by takes over a punch. */
+const PUNCH = 0.6;
 
 type Near = { i: number; d: number };
 
@@ -322,18 +384,46 @@ export default function Townspeople({ walk }: { walk: Walk }) {
           if (state.stamp[i] === frame) continue;
           state.stamp[i] = frame;
           const a = agents[i];
-          if (!agentOut(a)) continue;
+          // In a fight, or dead of one: counted below.
+          if (!agentOut(a) || FOES.has(i)) continue;
           const p = place(a, time);
           const d = Math.hypot(p.x - px, p.z - pz);
           if (d < REACH) near.push({ i, d });
         }
       }
     }
+    brawl(
+      walk,
+      dt,
+      (i) => (agents[i] && agentOut(agents[i]) ? place(agents[i], time) : null),
+      CRIME.hiding ||
+        CRIME.beaten > 0 ||
+        laidLow() ||
+        jailed() ||
+        !!venueIn(px, pz),
+    );
+    for (const [i, f] of FOES) {
+      if (!agents[i] || (f.mode === "dead" && f.t > LIES_S)) continue;
+      near.push({ i, d: Math.hypot(f.x - px, f.z - pz) });
+    }
     near.sort((p, q) => p.d - q.d);
+    // Children are left alone, and gladiators carry no purse.
+    const by = near.find(
+      (n) => fairGame(agents[n.i]) && FOES.get(n.i)?.mode !== "dead",
+    );
+    STREET.i = by?.i ?? -1;
+    STREET.d = by?.d ?? Number.POSITIVE_INFINITY;
+    STREET.time = time;
 
     // As many as there are bodies for; the radius stops short of the first
     // left over, so the instanced crowd still draws them.
-    const room = { male: SLOTS.male, female: SLOTS.female };
+    // Each watchman and rider out takes the place of one: no more to draw in a chase.
+    let watch = RIDERS.out;
+    for (const g of GUARDS) if (g.on) watch++;
+    const room = {
+      male: Math.max(3, SLOTS.male - watch),
+      female: SLOTS.female,
+    };
     let radius = REACH;
     const chosen = state.chosen;
     chosen.clear();
@@ -361,7 +451,11 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       if (!s) continue;
       s.agent = i;
       restyle(s.model.children[0], lookOf(a, sex));
-      const p = place(a, time);
+      const p = whereNow(i, a, time);
+      s.fall = 0;
+      s.guard = 0;
+      s.punch = PUNCH;
+      s.blows = FOES.get(i)?.blows ?? 0;
       s.yaw = Math.atan2(p.dx, p.dz);
       s.y = Number.NaN;
       s.w = wanted(a, p.moving, false).slice();
@@ -378,7 +472,8 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       s.model.visible = s.agent >= 0;
       if (s.agent < 0) continue;
       const a = agents[s.agent];
-      const p = place(a, time);
+      const foe = FOES.get(s.agent);
+      const p = whereNow(s.agent, a, time);
 
       // Stand on whatever is there: paving, steps, a bridge.
       const guess = Math.max(groundAt(p.x, p.z), a.yMin) + a.lift;
@@ -396,6 +491,16 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       s.yaw += turn * Math.min(1, dt * TURN);
       s.model.rotation.y = s.yaw;
+      // Killed: down on their back.
+      s.fall = foe?.mode === "dead" ? Math.min(1, s.fall + dt * 2.2) : 0;
+      s.model.rotation.x = (-(s.fall ** 2) * Math.PI) / 2;
+      s.model.position.y += 0.13 * s.fall;
+      if (foe && foe.blows !== s.blows) {
+        s.blows = foe.blows;
+        s.punch = 0;
+      } else s.punch += dt;
+      s.guard +=
+        (Number(foe?.mode === "fight") - s.guard) * Math.min(1, dt * 8);
 
       // Gladiators drill: on guard, then a stroke now and then.
       if (a.role === "gladiator" && !p.moving) {
@@ -409,7 +514,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
           s.cool = s.swing + 1.2 + pick(a.seed + time, 8) * 2.5;
         }
       }
-      const target = wanted(a, p.moving, s.swing > 0);
+      const target = wanted(a, p.moving, s.swing > 0 && !s.fall, foe);
       // Into a stroke fast; everything else eases.
       const k = Math.min(1, dt * (s.swing > 0 ? 14 : 6));
       for (let q = 0; q < s.acts.length; q++) {
@@ -419,7 +524,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       // The walk's stride matched to their pace (scaled with their height).
       s.acts[WALK].timeScale = Math.min(
         1.9,
-        Math.max(0.5, a.speed / (WALK_CLIP * s.model.scale.x)),
+        Math.max(0.5, (foe?.speed ?? a.speed) / (WALK_CLIP * s.model.scale.x)),
       );
       const close = Math.hypot(p.x - px, p.z - pz) < CLOSE;
       if (s.casters[0] && s.casters[0].castShadow !== close) {
@@ -429,6 +534,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       if (close || (frame + s.agent) % 2 === 0) {
         s.mixer.update(s.owed);
         s.owed = 0;
+        fists(s.body, s.guard, s.punch / PUNCH, s.blows % 2 === 1);
       }
     }
   });

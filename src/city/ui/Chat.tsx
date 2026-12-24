@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useWatching } from "../arena/state";
 import { lifeActions, useLife } from "../life/store";
 import { CHAT_MAX } from "../net/protocol";
 import { card } from "./styles";
@@ -17,6 +18,8 @@ export default function Chat() {
   const lines = useLife((s) => s.chat);
   const instance = useLife((s) => s.instance);
   const status = useLife((s) => s.status);
+  // In the Colosseum each watches alone: no talk until out again.
+  const alone = useWatching() !== null;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [, setNow] = useState(0);
@@ -24,7 +27,7 @@ export default function Chat() {
 
   // Enter opens the box (unless typing somewhere already).
   useEffect(() => {
-    if (!living) return;
+    if (!living || alone) return;
     const down = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing =
@@ -39,7 +42,7 @@ export default function Chat() {
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, [living]);
+  }, [living, alone]);
 
   // Let old lines fade: re-render now and then.
   useEffect(() => {
@@ -48,7 +51,7 @@ export default function Chat() {
     return () => clearInterval(t);
   }, [living]);
 
-  if (!living) return null;
+  if (!living || alone) return null;
   const recent = open
     ? lines.slice(-12)
     : lines.filter((l) => Date.now() - l.at < SHOWN_FOR).slice(-5);

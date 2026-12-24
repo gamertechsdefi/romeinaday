@@ -9,9 +9,10 @@ export const INPUT = {
   y: 0,
   run: false,
   jump: false,
-  /** The same as pressing E, and R. */
+  /** The same as pressing E, R and H. */
   use: false,
   alt: false,
+  horse: false,
 };
 
 export function releasePad() {

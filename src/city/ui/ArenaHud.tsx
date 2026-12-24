@@ -1,0 +1,108 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { eventAt } from "../arena/events";
+import { showTime, useWatching } from "../arena/state";
+import { VENUES } from "../arena/venues";
+import { floorHint } from "../artifact/plan";
+import { useCrime } from "../crime/state";
+import { useLife } from "../life/store";
+import { usePlay } from "../play/state";
+import { useCity } from "../state/store";
+import { PLAYER } from "../walk/player";
+import Commentator from "./Commentator";
+import { card } from "./styles";
+
+/** From this near, metres, passers-by are told what is on. */
+const HEARD = 100;
+const CALL = {
+  colosseum: [
+    "GLADIATORS TODAY",
+    "They are fighting in the Colosseum: walk in, it's free",
+  ],
+  circus: [
+    "CHARIOT RACES TODAY",
+    "They are racing in the Circus Maximus: it's free",
+  ],
+} as const;
+
+type Shown = { inside: boolean; title: string; line: string };
+
+function look(): Shown | null {
+  const { x, z } = PLAYER;
+  // In the museum it would hang over the great screen.
+  if (floorHint(x, z) !== undefined) return null;
+  const venue =
+    VENUES.find((v) => v.inside(x, z)) ??
+    VENUES.find((v) => v.away(x, z) < HEARD);
+  if (!venue) return null;
+  const inside = venue.inside(x, z);
+  const [title, line] = inside
+    ? eventAt(venue.id, showTime()).caption()
+    : CALL[venue.id];
+  return { inside, title, line };
+}
+
+/**
+ * At the Colosseum and the Circus: what is on and how it goes, and how
+ * many players are watching (only the number: each watches alone).
+ */
+export default function ArenaHud() {
+  const ready = useCity(
+    (s) => s.walking && s.walkReady && !s.landing && !s.mapOpen,
+  );
+  const living = useLife((s) => s.living);
+  const watching = useWatching();
+  // The watch at your heels matters more than what is on.
+  const wanted = useCrime(
+    (s) =>
+      s.stars > 0 ||
+      !!s.note ||
+      !!s.hand ||
+      s.downed ||
+      s.beaten > 0 ||
+      s.cells > 0,
+  );
+  // Their own race or bout has a card of its own (PlayHud.tsx).
+  const playing = usePlay((s) => s.mode !== null || !!s.drove || !!s.fought);
+  const [shown, setShown] = useState<Shown | null>(null);
+
+  useEffect(() => {
+    if (!ready) return;
+    const see = () =>
+      setShown((was) => {
+        const now = look();
+        return was?.title === now?.title && was?.line === now?.line ? was : now;
+      });
+    see();
+    const t = window.setInterval(see, 250);
+    return () => window.clearInterval(t);
+  }, [ready]);
+
+  // The commentator is there from the start: the first tap lets him speak.
+  const inside = ready && !!shown?.inside;
+  if (!ready || !shown || wanted || playing)
+    return <Commentator inside={false} />;
+  return (
+    <div
+      className={`pointer-events-none absolute inset-x-0 top-6 flex justify-center px-3 sm:pl-[20.5rem] sm:pr-[13rem] short:top-3 short:pl-[20.5rem] short:pr-[8.5rem] ${living ? "max-sm:top-[17rem]" : "max-sm:top-[11.5rem]"}`}
+    >
+      <div
+        className={`${card} max-w-md rounded-lg px-4 py-2 text-center text-[var(--ink)]`}
+      >
+        <p className="font-[family-name:var(--display)] text-[0.72rem] tracking-[0.14em] text-[var(--terracotta)]">
+          {shown.title}
+        </p>
+        <p className="mt-0.5 text-sm">{shown.line}</p>
+        {shown.inside && watching !== null && (
+          <p className="mt-0.5 text-[0.68rem] tabular-nums text-[var(--ink-soft)]">
+            {watching === 1
+              ? "No other players watching now"
+              : `${watching.toLocaleString("en")} watching now`}
+          </p>
+        )}
+        <Commentator inside={inside} />
+      </div>
+    </div>
+  );
+}

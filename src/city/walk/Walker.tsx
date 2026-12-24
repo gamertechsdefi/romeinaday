@@ -1,18 +1,83 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Group, PerspectiveCamera } from "three";
+import { DUEL, duelStep, shieldNow } from "../arena/duel";
+import { RING } from "../arena/ring";
+import { FIGHT } from "../arena/state";
+import { VENUES, type VenueId, venueBy, venueIn } from "../arena/venues";
 import { museumAt } from "../artifact/interact";
 import Museum from "../artifact/Museum";
+import { floorHint } from "../artifact/plan";
+import { AFT, BOAT, STANDS, scull } from "../boat/boat";
+import { FLEET } from "../boat/fleet";
+import { jetties } from "../boat/place";
+import { CAR, raceOn } from "../circus/car";
+import { drive, driveAt } from "../circus/drive";
+import { CIRCUS_AT, circusToWorld } from "../circus/place";
+import Buildings from "../crime/Buildings";
+import { HEAT } from "../crime/rules";
+import {
+  CRIME,
+  crimeNow,
+  forgetCrime,
+  heatNow,
+  jailed,
+  kitNow,
+  laidLow,
+  note,
+  openPanel,
+  wrong,
+} from "../crime/state";
+import { cellSpot, station } from "../crime/station";
+import Watch from "../crime/Watch";
 import { FOOTPRINTS } from "../data/footprints";
+import { TRACK_Y } from "../landmarks/circusPlan";
 import { interactionAt } from "../life/interact";
 import LifeProps from "../life/LifeProps";
-import { limits } from "../life/model";
+import { canRide, limits } from "../life/model";
+import { placeAt } from "../life/places";
 import { getLife, lifeActions, moveFlags, useLife } from "../life/store";
+import { serverNow } from "../net/presence";
 import { MOVE_RATE } from "../net/protocol";
+import { BARGES } from "../people/barges";
+import { boatNear, type Doing, doingAt } from "../play/doings";
+import Scenes from "../play/Scenes";
+import {
+  driveDone,
+  driveStep,
+  fightOn,
+  LINE,
+  leaveDrive,
+  lineStep,
+  playNow,
+  setAfloat,
+  stopPlaying,
+} from "../play/state";
+import { dropHorse, herd } from "../ride/herd";
+import {
+  HORSE,
+  lookAhead,
+  rein,
+  SADDLE,
+  setHorseState,
+  withinReach,
+} from "../ride/horse";
+import Rails from "../ride/Rails";
+import Riders from "../ride/Riders";
+import Stables from "../ride/Stables";
+import { takeFrom, tiedAt } from "../ride/tied";
 import { city, getCity } from "../state/store";
+import { atStart, awayFrom, ACROSS as OVER } from "../swim/place";
+import { splash } from "../swim/ripples";
+import { enterRace, leaveRace, raceStep, setWet, swimNow } from "../swim/state";
+import { stroke } from "../swim/stroke";
+import Wakes from "../swim/Wakes";
 import { groundAt } from "../world/heightfield";
+import Emperor from "../xeus/Emperor";
+import { guide } from "../xeus/guide";
+import { XEUS } from "../xeus/state";
 import Citizen, { newPose } from "./Citizen";
 import { INPUT, releasePad, setTouch } from "./input";
 import Others from "./Others";
@@ -38,6 +103,15 @@ function atNoticeBoard(x: number, z: number) {
   return Math.hypot(x - NOTICES.x, z - NOTICES.z) < NOTICES.r;
 }
 
+/** What there is to watch: fetched on coming near it. */
+const SHOWS = {
+  colosseum: lazy(() => import("../arena/Arena")),
+  circus: lazy(() => import("../circus/Races")),
+};
+
+/** The race over the Tiber: fetched on coming near it. */
+const Course = lazy(() => import("../swim/Course"));
+
 /** Metres per second: an easy walk, and a run. */
 const WALK_SPEED = 1.4;
 const RUN_SPEED = 4.6;
@@ -48,8 +122,12 @@ const FAR_ZOOM = 16;
 /** Camera pitch limits, radians above the horizontal. */
 const LOW = -0.35;
 const HIGH = 1.3;
+/** Seated in the Colosseum: over the fighters to the box across from it. */
+const ACROSS = 0.14;
 /** The camera's near plane in the street; the sky view uses 5 m. */
 const STREET_NEAR = 0.3;
+/** The floor of a chariot, above the track. */
+const CAR_FLOOR = 0.55;
 const SKY_NEAR = 5;
 
 /** Eye height the camera looks at, above the feet; and when seated. */
@@ -68,6 +146,11 @@ const KEYS = {
   travel: ["KeyT"],
   map: ["KeyM"],
   alt: ["KeyR"],
+  horse: ["KeyH"],
+  steal: ["KeyG"],
+  strike: ["KeyX"],
+  bag: ["KeyB"],
+  guide: ["KeyQ"],
 };
 
 function typing(target: EventTarget | null) {
@@ -79,6 +162,12 @@ function typing(target: EventTarget | null) {
       el.tagName === "SELECT" ||
       el.isContentEditable)
   );
+}
+
+/** One of the cells. */
+function lockedAt(at: { x: number; z: number }) {
+  const cells = [0, 1, 2].map(cellSpot);
+  return cells.some((c) => c && Math.hypot(c.x - at.x, c.z - at.z) < 1);
 }
 
 /** Shortest turn from angle a to angle b. */
@@ -95,6 +184,11 @@ export default function Walker() {
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const gl = useThree((s) => s.gl);
   const [walk, setWalk] = useState<Walk | null>(null);
+  const [show, setShow] = useState<VenueId | null>(null);
+  const [course, setCourse] = useState(false);
+  /** In the water, eased, for the camera; and where they last stood dry. */
+  const afloat = useRef(0);
+  const dry = useRef({ x: SPAWN.x, y: 0, z: SPAWN.z });
   // In a life, the body is the character's own.
   const character = useLife((s) =>
     s.living ? (s.life?.character ?? null) : null,
@@ -108,15 +202,33 @@ export default function Walker() {
   );
   const sitPressed = useRef(false);
   const altPressed = useRef(false);
+  const horsePressed = useRef(false);
+  /** What is left of the step up into the saddle, or down from it. */
+  const slide = useRef({ x: 0, z: 0 });
+  /** The horse on its way to its rider: which way it comes, and how far still. */
+  const coming = useRef<{ dx: number; dz: number; left: number } | null>(null);
+  /** A word on why something can't be done, for a moment. */
+  const word = useRef({ text: "", left: 0 });
   const sendClock = useRef(0);
+  const lastSent = useRef({ x: 0, y: 0, z: 0, yaw: 0, speed: 0, flags: 0 });
   const airborne = useRef(0);
   const shownY = useRef(0);
 
   const pressed = useRef(new Set<string>());
   const jump = useRef(false);
+  /** Watching the fight from close by, and how far the camera has gone. */
+  const close = useRef({ on: false, k: 0 });
+  /** In a boat the frame before. */
+  const aboard = useRef(false);
+  /** The gaze that goes with a race: where it left the camera, and how long
+   * since the player last looked round for themselves. */
+  const gaze = useRef({ yaw: 0, idle: 9 });
   /** Camera orbit: the camera stands at this yaw from the player (0 = south). */
   const orbit = useRef({ yaw: 1.135, pitch: 0.22, distance: 6, shown: 6 });
   const motion = useRef({ vx: 0, vz: 0 });
+  /** All eyes on the emperor: how far the camera has gone to him, and when
+   * the player last looked about for themselves, which it leaves them to. */
+  const stare = useRef({ k: 0, dragged: 0 });
 
   // Load the physics and lay out the collision around the player.
   useEffect(() => {
@@ -131,6 +243,7 @@ export default function Walker() {
         from.z,
         PLAYER.placed ? (PLAYER.standFrom ?? undefined) : undefined,
       );
+      for (const j of jetties()) made.block(j.at, j.size);
       PLAYER.standFrom = null;
       if (!PLAYER.placed) {
         // Facing down the Sacred Way, towards the Forum.
@@ -138,6 +251,8 @@ export default function Walker() {
         orbit.current.yaw = 1.135;
       } else {
         orbit.current.yaw = PLAYER.yaw + Math.PI;
+        // In the museum: level, with the great screen in full view.
+        if (floorHint(from.x, from.z) !== undefined) orbit.current.pitch = 0.03;
       }
       PLAYER.placed = true;
       // For tests and debugging in development: `__walk.state` is where the
@@ -145,12 +260,24 @@ export default function Walker() {
       if (process.env.NODE_ENV !== "production") {
         (window as unknown as { __walk: Walk }).__walk = made;
       }
+      HORSE.riding = false;
       setWalk(made);
       city.setWalkReady(true);
     });
     return () => {
       cancelled = true;
       made?.dispose();
+      HORSE.riding = false;
+      leaveRace();
+      stopPlaying();
+      BOAT.on = false;
+      BOAT.has = false;
+      FLEET.delete("own");
+      setAfloat(false);
+      setWet(false);
+      forgetCrime();
+      dropHorse("own");
+      setHorseState("none");
       city.setWalkReady(false);
       city.setWalkHint(null);
     };
@@ -177,6 +304,9 @@ export default function Walker() {
         // The streets are the game: Esc only closes what is open on top
         // (a monument's story closes itself, see InfoPanel).
         const s = getCity();
+        if (guide.get().open) return guide.ask(false);
+        if (crimeNow().panel) return openPanel(null);
+        if (getLife().boxOpen) lifeActions.showBox(false);
         if (getLife().travelling) lifeActions.showTravel(false);
         else if (s.mapOpen) city.openMap(false);
         else if (s.economyOpen) city.openEconomy(false);
@@ -190,6 +320,16 @@ export default function Walker() {
       if (KEYS.jump.includes(e.code) && !e.repeat) jump.current = true;
       if (KEYS.sit.includes(e.code) && !e.repeat) sitPressed.current = true;
       if (KEYS.alt.includes(e.code) && !e.repeat) altPressed.current = true;
+      if (KEYS.steal.includes(e.code) && !e.repeat) CRIME.press = true;
+      if (KEYS.strike.includes(e.code) && !e.repeat) {
+        if (DUEL.fight) DUEL.strike = true;
+        else CRIME.hit = true;
+      }
+      if (KEYS.bag.includes(e.code) && !e.repeat)
+        openPanel(crimeNow().panel ? null : "bag");
+      if (KEYS.guide.includes(e.code) && !e.repeat)
+        guide.ask(!guide.get().open);
+      if (KEYS.horse.includes(e.code) && !e.repeat) horsePressed.current = true;
       if (KEYS.eat.includes(e.code) && !e.repeat)
         lifeActions.act({ type: "eat" });
       if (KEYS.travel.includes(e.code) && !e.repeat)
@@ -247,6 +387,7 @@ export default function Walker() {
         zoom(before / spread());
         return;
       }
+      stare.current.dragged = performance.now();
       const o = orbit.current;
       o.yaw -= (e.clientX - last[0]) * 0.005;
       o.pitch = Math.min(
@@ -276,20 +417,101 @@ export default function Walker() {
 
   useFrame((_, delta) => {
     if (!walk) return;
+    // The nearest thing to watch, kept a little longer than it is taken up.
+    const near = VENUES.find(
+      (v) => v.away(PLAYER.x, PLAYER.z) < (v.id === show ? 100 : 60),
+    );
+    if ((near?.id ?? null) !== show) setShow(near?.id ?? null);
     const dt = Math.min(delta, 0.1);
+    const byRiver = awayFrom(PLAYER.x, PLAYER.z) < (course ? 420 : 340);
+    if (byRiver !== course) setCourse(byRiver);
+
+    const say = (text: string) => {
+      word.current = { text, left: 2.6 };
+    };
+    word.current.left -= dt;
+    /** Off the horse, beside it, on whichever side is clear. */
+    const getDown = () => {
+      if (!HORSE.riding) return;
+      const at = walk.state;
+      HORSE.riding = false;
+      HORSE.speed = 0;
+      Object.assign(HORSE, { x: at.x, y: at.y, z: at.z });
+      walk.mounted(false);
+      if (at.swimming) {
+        // It turns back for the bank without them.
+        Object.assign(HORSE, dry.current);
+        return;
+      }
+      for (const side of [1, -1]) {
+        const sx = Math.cos(HORSE.yaw) * side;
+        const sz = -Math.sin(HORSE.yaw) * side;
+        if (walk.clearance(at.x, at.y + 0.9, at.z, sx, 0, sz, 1.4) < 1.35)
+          continue;
+        walk.warp(at.x + sx * 0.95, at.z + sz * 0.95, at.y + 1.2);
+        slide.current = { x: -sx * 0.95, z: -sz * 0.95 };
+        break;
+      }
+      motion.current.vx = 0;
+      motion.current.vz = 0;
+    };
+    /** Something to climb onto out of the water, just ahead. */
+    const landing = (
+      from: { x: number; y: number; z: number },
+      /** From a boat: any way round, and as far as this. */
+      wide = 0,
+    ) => {
+      const ways = wide ? 12 : 1;
+      for (let reach = 0.7; reach <= Math.max(1.2, wide); reach += 0.45)
+        for (let i = 0; i < ways; i++) {
+          const a = PLAYER.yaw + (i / ways) * Math.PI * 2;
+          const x = from.x + Math.sin(a) * reach;
+          const z = from.z + Math.cos(a) * reach;
+          const y = walk.floor(x, 0, z, 2.1, 1.9);
+          if (y !== null && y > 0.25) return { x, y, z };
+        }
+      return null;
+    };
+    const getUp = () => {
+      const from = walk.state;
+      slide.current = { x: from.x - HORSE.x, z: from.z - HORSE.z };
+      coming.current = null;
+      HORSE.speed = 0;
+      walk.mounted(true);
+      walk.warp(HORSE.x, HORSE.z, HORSE.y + 1);
+      HORSE.riding = true;
+      INPUT.jump = false;
+      jump.current = false;
+    };
+    /** A horse led out of the stable, if that is where this is, facing the street. */
+    const ledOut = () => {
+      const { x, y, z } = walk.state;
+      const place = placeAt(x, z);
+      const tied = place?.kind === "stable" || place?.kind === "rail";
+      const yaw = place && tied ? place.yaw + Math.PI : PLAYER.yaw;
+      Object.assign(HORSE, { x, y, z, yaw });
+      // Seen from the side: behind it is the stable's roof.
+      orbit.current.yaw = yaw + Math.PI + (tied ? 1.05 : 0);
+    };
 
     // Put somewhere by the life (home at night, or a journey's end).
     const lifeTp = getLife().teleport;
     const tp = lifeTp ?? takeWarp();
     if (tp) {
+      // Wherever it is, they are not in a boat or a chariot there.
+      BOAT.on = false;
+      if (lifeTp && CAR.entry) leaveDrive();
       walk.warp(tp.x, tp.z, tp.y);
       motion.current.vx = 0;
       motion.current.vz = 0;
       shownY.current = walk.state.y;
       PLAYER.yaw = tp.yaw;
-      orbit.current.yaw = tp.yaw + Math.PI;
+      // Into a cell: seen from the street, through the bars.
+      orbit.current.yaw = tp.yaw + (lockedAt(tp) ? 0 : Math.PI);
       seated.current = null;
       pose.current.sit = false;
+      HORSE.yaw = tp.yaw;
+      HORSE.speed = 0;
       if (lifeTp) lifeActions.teleported();
     }
     const keys = pressed.current;
@@ -306,6 +528,8 @@ export default function Walker() {
     INPUT.jump = false;
     INPUT.use = false;
     INPUT.alt = false;
+    if (INPUT.horse) horsePressed.current = true;
+    INPUT.horse = false;
     const fx = -Math.sin(o.yaw);
     const fz = -Math.cos(o.yaw);
     let dx = fx * ahead - fz * side;
@@ -314,7 +538,25 @@ export default function Walker() {
     const lived = getLife();
     const life = lived.living ? lived.life : null;
     // Asleep in bed, or the travel panel or the map open: the body stays put.
-    if (lived.asleep || lived.travelling || getCity().mapOpen) {
+    const low = laidLow();
+    // In a cell there are a few steps to take, and nothing else to do.
+    const locked = low || jailed();
+    const beaten = CRIME.beaten > 0;
+    // In a bout the space bar is the shield.
+    if (DUEL.fight) {
+      if (jump.current) DUEL.guard = true;
+      jump.current = false;
+    }
+    const playing = playNow();
+    if (
+      lived.asleep ||
+      lived.travelling ||
+      playing.mode === "table" ||
+      lived.boxOpen ||
+      getCity().mapOpen ||
+      crimeNow().panel ||
+      low
+    ) {
       dx = 0;
       dz = 0;
       jump.current = false;
@@ -322,12 +564,26 @@ export default function Walker() {
     const len = Math.hypot(dx, dz);
     const can = life ? limits(life) : { canRun: true, canJump: true, pace: 1 };
     if (!can.canJump) jump.current = false;
-    const speed =
-      len > 0
-        ? ((held(KEYS.run) || INPUT.run) && can.canRun
-            ? RUN_SPEED
-            : WALK_SPEED) * can.pace
-        : 0;
+    const wet = walk.state.swimming;
+    const race = swimNow().race;
+    // At the rope until the word is given.
+    if (race && serverNow() < race.start) {
+      dx = 0;
+      dz = 0;
+    }
+    const fast =
+      (held(KEYS.run) || INPUT.run) && can.canRun && !beaten && !DUEL.fight;
+    const going = Math.hypot(dx, dz) > 0;
+    const strokes = stroke(going && wet, fast, dt);
+    // Wading is slower the deeper it gets.
+    const wade = 1 - 0.55 * Math.min(1, Math.max(0, -walk.state.y / 0.9));
+    const speed = !going
+      ? 0
+      : wet
+        ? strokes
+        : DUEL.fight
+          ? 2.3
+          : (fast ? RUN_SPEED : WALK_SPEED) * can.pace * wade;
     if (len > 0) {
       dx /= len;
       dz /= len;
@@ -335,10 +591,130 @@ export default function Walker() {
     const m = motion.current;
     const p = pose.current;
     const moving = ahead !== 0 || side !== 0 || jump.current;
+    // Out of hiding on any step, or a second press.
+    if (CRIME.hiding && (moving || sitPressed.current)) {
+      CRIME.hiding = false;
+      sitPressed.current = false;
+    }
+    if (locked) {
+      sitPressed.current = false;
+      altPressed.current = false;
+      horsePressed.current = false;
+    }
+
+    // The horse: hired in a life until nightfall, or lent to a visitor.
+    const free = !life || canRide(life);
+    const indoors = (x: number, z: number) =>
+      !!venueIn(x, z) || floorHint(x, z) !== undefined;
+    if (life ? !life.horse || HORSE.lent : !HORSE.lent) {
+      if (HORSE.has) {
+        getDown();
+        HORSE.has = false;
+        coming.current = null;
+        dropHorse("own");
+      }
+      HORSE.lent = false;
+    }
+    if (life?.horse && !HORSE.has) {
+      // Just hired, or back in the city with it: straight into the saddle.
+      HORSE.has = true;
+      const { x, z } = walk.state;
+      ledOut();
+      if (free && !indoors(x, z) && !seated.current) getUp();
+    }
+    // Hands full, knocked down, or led under a roof: on foot from here.
+    if (
+      HORSE.riding &&
+      (locked || beaten || !free || indoors(walk.state.x, walk.state.z))
+    )
+      getDown();
+    if (HORSE.has) {
+      const { x, y, z } = walk.state;
+      const inside = !!seated.current || indoors(x, z);
+      const near = withinReach(x, z);
+      setHorseState(
+        HORSE.riding ? "riding" : inside ? "indoors" : near ? "near" : "away",
+      );
+      if (horsePressed.current && !inside && !lived.asleep) {
+        if (wet) say("A horse won't come into the river");
+        else if (HORSE.riding) getDown();
+        else if (!free) say("Not with your hands full");
+        else if (near && !coming.current) getUp();
+        else if (!near) {
+          // It comes from where there is most room.
+          let best = 0;
+          let way = 0;
+          for (let i = 0; i < 16; i++) {
+            const a = PLAYER.yaw + (i / 16) * Math.PI * 2;
+            const far = walk.clearance(
+              x,
+              y + 1.1,
+              z,
+              Math.sin(a),
+              0,
+              Math.cos(a),
+              18,
+            );
+            if (far > best + 0.5) {
+              best = far;
+              way = a;
+            }
+          }
+          if (best < 4.2) say("There is no room for a horse here");
+          else {
+            const from = best - 1.8;
+            coming.current = {
+              dx: Math.sin(way),
+              dz: Math.cos(way),
+              left: from - 2.2,
+            };
+            Object.assign(HORSE, {
+              x: x + Math.sin(way) * from,
+              z: z + Math.cos(way) * from,
+              y,
+              yaw: way + Math.PI,
+            });
+          }
+        }
+      }
+      const c = coming.current;
+      if (c) {
+        HORSE.speed = Math.min(5, 0.6 + c.left * 1.6);
+        const by = Math.min(c.left, HORSE.speed * dt);
+        c.left -= by;
+        HORSE.x -= c.dx * by;
+        HORSE.z -= c.dz * by;
+        HORSE.y =
+          walk.floor(HORSE.x, HORSE.y, HORSE.z, 1.5, 4) ??
+          groundAt(HORSE.x, HORSE.z);
+        if (c.left < 0.01) {
+          HORSE.speed = 0;
+          coming.current = null;
+        }
+      }
+    } else setHorseState("none");
+    horsePressed.current = false;
 
     // Seated: any move gets up again, once the body has finished sitting.
     if (seated.current) {
       if ((moving || sitPressed.current) && !p.busy) p.sit = false;
+      const inside = venueIn(seated.current.seat.x, seated.current.seat.z);
+      if (altPressed.current && inside && p.sit) {
+        close.current.on = !close.current.on;
+        // At the Colosseum, with the emperor's box behind the fighters.
+        if (inside.id === "colosseum") {
+          o.yaw = seated.current.seat.yaw + Math.PI;
+          o.pitch = close.current.on ? 0.03 : ACROSS;
+        }
+      }
+      city.setWalkHint(
+        "Move to stand up",
+        inside && FIGHT.on
+          ? close.current.on
+            ? "R · Back to your seat"
+            : "R · Watch from close by"
+          : undefined,
+      );
       if (!p.seated && !p.sit) {
         // Up again, back where we stood.
         const [x, y, z] = seated.current.stand;
@@ -351,44 +727,354 @@ export default function Walker() {
     sitPressed.current = sitPressed.current && !seated.current;
 
     const s = walk.state;
+    if (!BOAT.on) aboard.current = false;
+    if (life && BOAT.has && !life.boat) {
+      // Nightfall: the boatman has it back.
+      BOAT.has = false;
+      BOAT.on = false;
+    }
+    if ((DUEL.fight || CAR.entry) && HORSE.riding) getDown();
     if (!seated.current) {
-      const ease = 1 - Math.exp(-dt * 10);
-      m.vx += (dx * speed - m.vx) * ease;
-      m.vz += (dz * speed - m.vz) * ease;
-      walk.move({ vx: m.vx, vz: m.vz, jump: jump.current }, dt);
+      if (CAR.entry) {
+        const { race, t, mine } = raceOn();
+        const d = CAR.d;
+        drive(
+          d,
+          {
+            steer: Math.max(-1, Math.min(1, side)),
+            whip: held(KEYS.run) || INPUT.run,
+            hold: ahead < -0.4,
+          },
+          race,
+          mine ?? 0,
+          t,
+          dt,
+        );
+        const at = driveAt(d);
+        const [x, z] = circusToWorld(at.x, at.z);
+        walk.carry(x, CIRCUS_AT.y + TRACK_Y + CAR_FLOOR, z, d.v);
+        m.vx = 0;
+        m.vz = 0;
+        PLAYER.yaw = at.yaw - CIRCUS_AT.rot;
+        const look = gaze.current;
+        look.idle = look.yaw === o.yaw ? look.idle + dt : 0;
+        if (look.idle > 0.8 || t < 9)
+          o.yaw +=
+            turn(o.yaw, PLAYER.yaw + Math.PI) * (1 - Math.exp(-dt * 3.2));
+        look.yaw = o.yaw;
+        driveStep(at.x, at.z);
+        if (driveDone()) leaveDrive();
+      } else if (BOAT.on) {
+        scull(
+          len > 0
+            ? { yaw: Math.atan2(dx, dz), hard: held(KEYS.run) || INPUT.run }
+            : null,
+          (x, z) =>
+            BARGES.every((b) => {
+              const bx = x - b.x;
+              const bz = z - b.z;
+              const s = Math.sin(b.yaw);
+              const c = Math.cos(b.yaw);
+              return (
+                Math.abs(bx * c - bz * s) > 3.3 ||
+                Math.abs(bx * s + bz * c) > 10.6
+              );
+            }) &&
+            // The piers of the bridges.
+            walk.clearance(
+              x,
+              0.7,
+              z,
+              Math.sin(BOAT.yaw),
+              0,
+              Math.cos(BOAT.yaw),
+              0.6,
+            ) >= 0.6,
+          dt,
+        );
+        const sy = Math.sin(BOAT.yaw);
+        const cy = Math.cos(BOAT.yaw);
+        walk.carry(BOAT.x - sy * AFT, STANDS, BOAT.z - cy * AFT, BOAT.speed);
+        m.vx = 0;
+        m.vz = 0;
+        PLAYER.yaw = BOAT.yaw;
+        // Just aboard: look the way it points.
+        if (!aboard.current) o.yaw = BOAT.yaw + Math.PI;
+        aboard.current = true;
+        const look = gaze.current;
+        look.idle = look.yaw === o.yaw ? look.idle + dt : 0;
+        if (look.idle > 1.5 && BOAT.speed > 0.6) {
+          const off = turn(o.yaw, BOAT.yaw + Math.PI);
+          o.yaw +=
+            off * (0.5 + 0.5 * Math.cos(off)) * (1 - Math.exp(-dt * 0.9));
+        }
+        look.yaw = o.yaw;
+      } else if (HORSE.riding) {
+        const hx = Math.sin(HORSE.yaw);
+        const hz = Math.cos(HORSE.yaw);
+        const look = lookAhead();
+        rein(
+          len > 0
+            ? {
+                yaw: Math.atan2(dx, dz),
+                push: len,
+                run: held(KEYS.run) || INPUT.run,
+              }
+            : null,
+          walk.clearance(s.x, s.y + 1.1, s.z, hx, 0, hz, look),
+          dt,
+        );
+        m.vx = Math.sin(HORSE.yaw) * HORSE.speed;
+        m.vz = Math.cos(HORSE.yaw) * HORSE.speed;
+        walk.move({ vx: m.vx, vz: m.vz, jump: jump.current }, dt);
+        if (s.swimming) getDown();
+        // Held up by a wall it brushes: it does not gallop on the spot.
+        if (s.speed < HORSE.speed * 0.6)
+          HORSE.speed = Math.max(s.speed, HORSE.speed - 25 * dt);
+        PLAYER.yaw = HORSE.yaw;
+        // The camera comes round behind, unless the player is looking about.
+        const look2 = gaze.current;
+        look2.idle = look2.yaw === o.yaw ? look2.idle + dt : 0;
+        if (look2.idle > 1.2 && HORSE.speed > 0.8) {
+          const off = turn(o.yaw, HORSE.yaw + Math.PI);
+          o.yaw +=
+            off * (0.5 + 0.5 * Math.cos(off)) * (1 - Math.exp(-dt * 1.5));
+        }
+        look2.yaw = o.yaw;
+      } else {
+        const ease = 1 - Math.exp(-dt * (wet ? 3 : 10));
+        m.vx += (dx * speed - m.vx) * ease;
+        m.vz += (dz * speed - m.vz) * ease;
+        const fell = s.vy;
+        walk.move(
+          {
+            vx: m.vx,
+            vz: m.vz,
+            jump: jump.current,
+            swim: !life?.carrying && !life?.basket,
+          },
+          dt,
+        );
+        if (s.swimming && !wet && fell < -2.5) splash(s.x, s.z);
 
-      // Face the way we're going.
-      if (Math.hypot(m.vx, m.vz) > 0.2) {
-        const want = Math.atan2(m.vx, m.vz);
-        PLAYER.yaw += turn(PLAYER.yaw, want) * (1 - Math.exp(-dt * 12));
+        // Face the other man; or the water; or the way we're going.
+        if (DUEL.fight && DUEL.ring) {
+          duelStep(s.x, s.z, dt);
+          const him = RING[DUEL.ring].toWorld(DUEL.foe.x, DUEL.foe.z);
+          const to = Math.atan2(him.x - s.x, him.z - s.z);
+          PLAYER.yaw += turn(PLAYER.yaw, to) * (1 - Math.exp(-dt * 10));
+          const look = gaze.current;
+          look.idle = look.yaw === o.yaw ? look.idle + dt : 0;
+          if (look.idle > 0.7)
+            // From a little to the side, so as to see past one's own back.
+            o.yaw +=
+              turn(o.yaw, to + Math.PI + (camera.aspect < 1 ? 0.32 : 0.6)) *
+              (1 - Math.exp(-dt * 3));
+          look.yaw = o.yaw;
+          fightOn(s.x, s.z);
+        } else if (playing.mode === "line") {
+          PLAYER.yaw += turn(PLAYER.yaw, LINE.yaw) * (1 - Math.exp(-dt * 8));
+        } else if (Math.hypot(m.vx, m.vz) > 0.2) {
+          const want = Math.atan2(m.vx, m.vz);
+          PLAYER.yaw +=
+            turn(PLAYER.yaw, want) * (1 - Math.exp(-dt * (wet ? 5 : 12)));
+        }
       }
+      if (s.grounded && !s.swimming && s.y > 0)
+        dry.current = { x: s.x, y: s.y, z: s.z };
+      raceStep(s.x, s.z);
+      lineStep(s.x, s.z);
+      // Round the far rope the camera comes too, so forward is home.
+      const back = swimNow().race?.turned ?? 0;
+      if (back && serverNow() - back < 1600)
+        o.yaw += turn(o.yaw, OVER) * (1 - Math.exp(-dt * 4));
 
       // Something to do here, in a life: E does it. Else a row of seats
       // underfoot: offer it, and sit on E.
       const c = getCity();
-      const doing = interactionAt(s.x, s.z, c.hour, c.economy.index.wheat);
+      const busy = playing.mode !== null || BOAT.on;
+      const doing = busy
+        ? null
+        : interactionAt(s.x, s.z, c.hour, c.economy.index.wheat);
       // In the museum: an exhibit to go out to, a placement to look into.
-      const museum = doing ? null : museumAt(s.x, s.z);
+      const museum = doing || busy ? null : museumAt(s.x, s.z);
       // On the Forum: the notice board, with the day's prices and news.
       const notices = !doing && !museum && atNoticeBoard(s.x, s.z);
+      const riding = HORSE.riding;
+      // Without a life there is no purse: the stables lend a visitor one.
+      const lend =
+        !life && !busy && !HORSE.has && placeAt(s.x, s.z)?.kind === "stable";
+      const saddleUp =
+        HORSE.has &&
+        !riding &&
+        !coming.current &&
+        !doing?.action &&
+        !busy &&
+        free &&
+        withinReach(s.x, s.z) &&
+        !indoors(s.x, s.z);
+      // A doorway, a stall: somewhere to lie low, if no one is looking.
+      const wanted = heatNow() > 0;
+      const spot = busy ? null : placeAt(s.x, s.z);
+      const shop = !riding && spot?.kind === "shop";
+      const cover = wanted ? spot : null;
+      const hide =
+        !!cover &&
+        cover.kind !== "watch" &&
+        cover.kind !== "shop" &&
+        cover.kind !== "rail" &&
+        cover.kind !== "barges" &&
+        cover.kind !== "measurers" &&
+        cover.kind !== "boats" &&
+        cover.kind !== "fishing" &&
+        !riding &&
+        !CRIME.hiding &&
+        Date.now() - CRIME.seenAt > 900;
+      const rail =
+        spot?.kind === "rail" && !HORSE.has && tiedAt(spot.id) > 0
+          ? spot.id
+          : null;
+      const nick = !life && !HORSE.has && (lend || !!rail);
       const seat =
-        !doing && !museum && !notices && s.grounded
+        !doing && !museum && !notices && !riding && !busy && s.grounded
           ? seatAt(s.x, s.y, s.z)
           : null;
+      // Something to play at; and a boat to get into, or out of.
+      const ashore = BOAT.on ? landing(s, 5.2) : null;
+      const boat: Doing | null = BOAT.on
+        ? {
+            ...(ashore && {
+              hint: "E · Step ashore",
+              run: () => {
+                BOAT.on = false;
+                BOAT.speed = 0;
+                walk.warp(ashore.x, ashore.z, ashore.y + 0.6);
+                slide.current = { x: s.x - ashore.x, z: s.z - ashore.z };
+              },
+            }),
+            alt: "R · Dive in",
+            altRun: () => {
+              BOAT.on = false;
+              BOAT.speed = 0;
+              const a = BOAT.yaw + Math.PI / 2;
+              walk.warp(
+                BOAT.x + Math.sin(a) * 1.8,
+                BOAT.z + Math.cos(a) * 1.8,
+                0.5,
+              );
+              splash(walk.state.x, walk.state.z);
+            },
+          }
+        : !race && !riding && !life?.carrying && !life?.basket && boatNear()
+          ? {
+              hint: "E · Get into your boat",
+              run: () => {
+                BOAT.on = true;
+              },
+            }
+          : null;
+      const fun =
+        boat ??
+        (doing || museum || notices || riding || race || hide || CRIME.hiding
+          ? null
+          : doingAt(s, spot, life));
+      const swimmers =
+        !doing && !riding && !seat && !busy && !fun?.hint && atStart(s.x, s.z);
+      // In the water: a quay or a jetty in reach, to climb out on.
+      const edge = s.swimming && !race && !fun?.hint ? landing(s) : null;
+      // Anywhere else at the Colosseum or the Circus: be shown to a seat.
+      const venue =
+        doing || museum || notices || busy ? null : venueBy(s.x, s.z);
+      const usher = seat ? null : venue;
+      const leave = venue?.inside(s.x, s.z) ? venue.out : undefined;
       city.setWalkHint(
-        doing
-          ? doing.hint
-          : museum
-            ? museum.hint
-            : notices
-              ? "E · Read the notices: prices and news"
-              : seat
-                ? "E · Take a seat"
-                : null,
-        doing?.alt?.hint,
+        locked || beaten
+          ? null
+          : word.current.left > 0
+            ? word.current.text
+            : shop
+              ? "E · See the armourer's wares"
+              : CRIME.hiding
+                ? "Hiding: move to come out"
+                : hide
+                  ? "E · Hide here"
+                  : riding && doing?.action
+                    ? "E · Get down from your horse"
+                    : lend
+                      ? "E · Borrow a horse"
+                      : nick
+                        ? "Someone's horse, tied up"
+                        : saddleUp
+                          ? "E · Get on your horse"
+                          : doing
+                            ? doing.hint
+                            : museum
+                              ? museum.hint
+                              : notices
+                                ? "E · Read the notices: prices and news"
+                                : fun?.hint
+                                  ? fun.hint
+                                  : seat
+                                    ? "E · Take a seat"
+                                    : usher
+                                      ? "E · Go to a seat in the stands"
+                                      : edge
+                                        ? "E · Climb out"
+                                        : swimmers && !race
+                                          ? "E · Swim in the race"
+                                          : null,
+        (riding || CRIME.hiding
+          ? undefined
+          : nick
+            ? "R · Steal a horse"
+            : (doing?.alt?.hint ?? fun?.alt)) ??
+          (leave
+            ? "R · Go back outside"
+            : race
+              ? "R · Leave the race"
+              : undefined),
       );
-      if (doing?.alt?.action && altPressed.current) {
-        lifeActions.act(doing.alt.action);
+      if (fun?.run && sitPressed.current && !locked) fun.run();
+      else if (fun?.altRun && altPressed.current && !nick) fun.altRun();
+      else if (race && altPressed.current) leaveRace();
+      else if (edge && sitPressed.current) {
+        slide.current = { x: s.x - edge.x, z: s.z - edge.z };
+        walk.warp(edge.x, edge.z, edge.y + 0.6);
+        m.vx = 0;
+        m.vz = 0;
+      } else if (shop && sitPressed.current) openPanel("shop");
+      else if (CRIME.hiding) {
+        // Nothing else to do in there.
+      } else if (hide && sitPressed.current) {
+        CRIME.hiding = true;
+        m.vx = 0;
+        m.vz = 0;
+      } else if (nick && altPressed.current) {
+        if (rail) takeFrom(rail);
+        ledOut();
+        HORSE.has = true;
+        HORSE.lent = true;
+        CRIME.at = Date.now();
+        wrong(HEAT.horse);
+        note("Stop, thief! That's my horse!");
+        getUp();
+      } else if (riding && doing?.action && sitPressed.current) {
+        getDown();
+      } else if (lend && sitPressed.current) {
+        ledOut();
+        HORSE.has = true;
+        HORSE.lent = true;
+        getUp();
+      } else if (saddleUp && sitPressed.current) {
+        getUp();
+      } else if (!riding && doing?.alt?.box && altPressed.current) {
+        lifeActions.showBox(true);
+      } else if (!riding && doing?.alt?.action && altPressed.current) {
+        const theft = doing.alt.action.type === "stealHorse";
+        if (theft) CRIME.at = Date.now();
+        lifeActions.act(doing.alt.action).then((ok) => {
+          if (ok && theft && rail) takeFrom(rail);
+        });
       } else if (doing?.action && sitPressed.current) {
         lifeActions.act(doing.action);
       } else if (museum?.run && sitPressed.current) {
@@ -400,7 +1086,32 @@ export default function Walker() {
         p.sit = true;
         m.vx = 0;
         m.vz = 0;
-        city.setWalkHint("Move to stand up");
+      } else if (usher && sitPressed.current) {
+        getDown();
+        slide.current = { x: 0, z: 0 };
+        const place = usher.seat(Math.random());
+        const [x, y, z] = place.stand;
+        walk.warp(x, z, y + 1);
+        seated.current = place;
+        p.sit = true;
+        m.vx = 0;
+        m.vz = 0;
+        shownY.current = place.seat.y;
+        PLAYER.yaw = place.seat.yaw;
+        o.yaw = place.seat.yaw + Math.PI;
+        o.pitch = usher.id === "colosseum" ? ACROSS : 0.19;
+      } else if (swimmers && !race && sitPressed.current) {
+        enterRace();
+        o.pitch = 0.24;
+        o.distance = Math.max(o.distance, 7);
+      } else if (leave && altPressed.current) {
+        const at = leave();
+        walk.warp(at.x, at.z);
+        shownY.current = walk.state.y;
+        PLAYER.yaw = at.yaw + Math.PI;
+        o.yaw = at.yaw;
+        m.vx = 0;
+        m.vz = 0;
       }
     }
     jump.current = false;
@@ -409,8 +1120,36 @@ export default function Walker() {
 
     // Off the ground for more than a moment: a jump or a fall.
     airborne.current = s.grounded ? 0 : airborne.current + dt;
-    p.airborne = airborne.current > 0.12;
-    p.speed = seated.current ? 0 : s.speed;
+    setWet(s.swimming);
+    p.swim = s.swimming && !seated.current;
+    p.airborne = airborne.current > 0.12 && !s.swimming;
+    p.speed = seated.current || HORSE.riding ? 0 : s.speed;
+    p.strike = CRIME.struckAt;
+    p.weapon = kitNow().weapon;
+    setAfloat(BOAT.on);
+    if (BOAT.has)
+      FLEET.set("own", {
+        x: BOAT.x,
+        z: BOAT.z,
+        yaw: BOAT.yaw,
+        speed: BOAT.speed,
+        oar: BOAT.on ? BOAT.oar : null,
+      });
+    else FLEET.delete("own");
+    p.oar = BOAT.on
+      ? { round: BOAT.oar, go: Math.min(1, BOAT.speed / 3) }
+      : null;
+    p.drive = CAR.entry
+      ? { lean: 0.012 * CAR.d.v, side: 0.02 * CAR.d.across }
+      : null;
+    if (BOAT.on || CAR.entry) p.speed = 0;
+    p.rod = playing.mode === "line" ? Number(playing.bite) : null;
+    p.shield = DUEL.fight ? shieldNow() : null;
+    if (DUEL.fight) {
+      p.weapon = "sword";
+      if (DUEL.struckAt) p.strike = DUEL.struckAt;
+    }
+    p.fallen = low || (beaten && s.speed < 0.3 && !s.swimming);
     p.load = !!life?.carrying;
     p.basket = !!life?.basket;
 
@@ -418,8 +1157,12 @@ export default function Walker() {
     if (sitting) {
       PLAYER.yaw += turn(PLAYER.yaw, sitting.yaw) * (1 - Math.exp(-dt * 12));
     }
-    const fx0 = sitting ? sitting.x : s.x;
-    const fz0 = sitting ? sitting.z : s.z;
+    const step = slide.current;
+    const fade = Math.exp(-dt * 9);
+    step.x *= fade;
+    step.z *= fade;
+    const fx0 = sitting ? sitting.x : s.x + step.x;
+    const fz0 = sitting ? sitting.z : s.z + step.z;
     // Ease the body (and the camera) over each step's rise, rather than
     // popping up a stair a step at a time.
     const fy = sitting ? sitting.y : s.y;
@@ -432,22 +1175,73 @@ export default function Walker() {
     PLAYER.x = fx0;
     PLAYER.y = fy0;
     PLAYER.z = fz0;
+    // The horse, under its rider or where it was left.
+    let rise = 0;
+    if (HORSE.riding)
+      Object.assign(HORSE, { x: s.x, y: fy0, z: s.z, yaw: PLAYER.yaw });
+    // One left at the door of a show is led off, not left among the fighters.
+    if (HORSE.has && !HORSE.riding && indoors(HORSE.x, HORSE.z))
+      dropHorse("own");
+    else if (HORSE.has) {
+      const at = HORSE.riding ? { ...HORSE, speed: s.speed } : HORSE;
+      const horse = herd().put("own", at, 0, dt);
+      rise = horse.rise;
+      p.tilt = horse.tilt;
+    }
+    const up = 1 - Math.exp(-dt * 11);
+    p.ride += (Number(HORSE.riding) - p.ride) * up;
+    if (p.ride < 0.004) p.ride = 0;
+    p.lift = p.ride * (SADDLE + (HORSE.riding ? rise : 0));
+    p.gallop = HORSE.riding ? Math.max(0, Math.min(1, (s.speed - 5) / 4)) : 0;
     const g = figure.current;
     if (g) {
+      g.visible = !CRIME.hiding;
       g.position.set(fx0, fy0, fz0);
       g.rotation.y = PLAYER.yaw;
     }
 
     // The camera, behind and above, pulled in front of any wall between.
-    const hx = fx0;
-    const hy = fy0 + (sitting ? SEATED_HEAD : HEAD);
-    const hz = fz0;
+    // Or, from a seat at a show, round what is on.
+    const by = close.current;
+    if (!sitting || !p.sit || !FIGHT.on) by.on = false;
+    by.k = !sitting
+      ? 0
+      : Math.min(1, Math.max(0, by.k + (by.on ? dt : -dt) / 0.9));
+    const away = by.k * by.k * (3 - 2 * by.k);
+    afloat.current +=
+      (Number(!!p.swim) - afloat.current) * (1 - Math.exp(-dt * 4));
+    const hy0 =
+      fy0 +
+      (sitting ? SEATED_HEAD : HEAD + SADDLE * p.ride) +
+      0.3 * afloat.current;
+    const back = o.distance + 1.6 * p.ride;
+    const hx = fx0 + (FIGHT.x - fx0) * away;
+    const hy = hy0 + (FIGHT.y + 1.1 - hy0) * away;
+    const hz = fz0 + (FIGHT.z - fz0) * away;
+    if (sitting && FIGHT.on && FIGHT.roams) {
+      const look = gaze.current;
+      look.idle = look.yaw === o.yaw ? look.idle + dt : 0;
+      if (away === 0 && look.idle > 3) {
+        const behind = sitting.yaw + Math.PI;
+        const to = Math.atan2(fx0 - FIGHT.x, fz0 - FIGHT.z);
+        const most = Math.max(-1.15, Math.min(1.15, turn(behind, to)));
+        o.yaw += turn(o.yaw, behind + most) * (1 - Math.exp(-dt * 1.6));
+      }
+      look.yaw = o.yaw;
+    }
     const cp = Math.cos(o.pitch);
     const ox = Math.sin(o.yaw) * cp;
     const oy = Math.sin(o.pitch);
     const oz = Math.cos(o.yaw) * cp;
-    const room = walk.clearance(hx, hy, hz, ox, oy, oz, o.distance) - 0.25;
-    const want = Math.max(0.4, Math.min(o.distance, room));
+    // In a cell its walls stop the camera too, but not the bars.
+    const cell = jailed() ? station() : null;
+    const walled =
+      !!cell && ox * Math.sin(cell.yaw) + oz * Math.cos(cell.yaw) < 0.75 * cp;
+    const room =
+      away > 0
+        ? back + (3 + FIGHT.wide) * away
+        : walk.clearance(hx, hy, hz, ox, oy, oz, back, !walled) - 0.25;
+    const want = Math.max(0.4, Math.min(back + (3 + FIGHT.wide) * away, room));
     // Snap in at once when blocked; ease back out.
     o.shown =
       want < o.shown
@@ -456,34 +1250,85 @@ export default function Walker() {
     let ex = hx + ox * o.shown;
     let ey = hy + oy * o.shown;
     let ez = hz + oz * o.shown;
-    ey = Math.max(ey, groundAt(ex, ez) + 0.3);
+    ey = Math.max(ey, groundAt(ex, ez) + 0.3, hy - 0.7 - 20 * (1 - away));
+    // Never under the river, which has no inside.
+    if (groundAt(ex, ez) < 0) ey = Math.max(ey, 0.3);
     if (!Number.isFinite(ex + ey + ez)) {
       ex = hx;
       ey = hy + 2;
       ez = hz + 4;
     }
+    let look: [number, number, number] = [hx, hy, hz];
+    // The emperor's moment: from a seat, over to his box and back.
+    const eyes = stare.current;
+    const drawn =
+      !!sitting &&
+      p.sit &&
+      XEUS.look &&
+      !guide.get().open &&
+      performance.now() - eyes.dragged > 2500;
+    eyes.k = sitting
+      ? Math.min(1, Math.max(0, eyes.k + (drawn ? dt : -dt) / 1.1))
+      : 0;
+    if (eyes.k > 0) {
+      const k = eyes.k * eyes.k * (3 - 2 * eyes.k);
+      const mix = (a: number, b: number) => a + (b - a) * k;
+      [ex, ey, ez] = [
+        mix(ex, XEUS.eye[0]),
+        mix(ey, XEUS.eye[1]),
+        mix(ez, XEUS.eye[2]),
+      ];
+      look = [mix(hx, XEUS.at[0]), mix(hy, XEUS.at[1]), mix(hz, XEUS.at[2])];
+    }
     camera.position.set(ex, ey, ez);
-    camera.lookAt(hx, hy, hz);
+    camera.lookAt(...look);
     PLAYER.eye = [ex, ey, ez];
-    PLAYER.look = [hx, hy, hz];
+    PLAYER.look = look;
 
-    // In a life: where we are, for the server and the other players.
+    // In a life: where we are, for the server and the other players; less often
+    // when standing still.
     if (life) {
       sendClock.current += dt;
-      if (sendClock.current >= 1 / MOVE_RATE) {
+      const flags = moveFlags({
+        airborne: p.airborne,
+        sitting: !!sitting,
+        riding: HORSE.riding,
+        chased: CRIME.seen,
+        boat: BOAT.on,
+      });
+      const pace = HORSE.riding ? s.speed : p.speed;
+      const was = lastSent.current;
+      const still =
+        Math.hypot(fx0 - was.x, fy0 - was.y, fz0 - was.z) < 0.02 &&
+        Math.abs(turn(was.yaw, PLAYER.yaw)) < 0.03 &&
+        flags === was.flags &&
+        pace < 0.1 &&
+        was.speed < 0.1;
+      // Nobody sees a spectator: now and then is enough.
+      const idle = sitting && venueIn(fx0, fz0) ? 5 : 1;
+      if (sendClock.current >= (still ? idle : 1 / MOVE_RATE)) {
         sendClock.current = 0;
         lifeActions.move({
           x: fx0,
           y: fy0,
           z: fz0,
           yaw: PLAYER.yaw,
-          speed: p.speed,
-          flags: moveFlags({ airborne: p.airborne, sitting: !!sitting }),
+          speed: pace,
+          flags,
         });
+        lastSent.current = {
+          x: fx0,
+          y: fy0,
+          z: fz0,
+          yaw: PLAYER.yaw,
+          speed: pace,
+          flags,
+        };
       }
     }
   });
 
+  const Show = show && SHOWS[show];
   return (
     <>
       <group ref={figure} visible={walk !== null}>
@@ -495,8 +1340,26 @@ export default function Walker() {
         <Suspense fallback={null}>
           <Townspeople walk={walk} />
           <LifeProps walk={walk} />
+          <Stables walk={walk} />
+          <Rails walk={walk} />
+          <Riders walk={walk} />
+          <Buildings walk={walk} />
+          <Watch walk={walk} />
           <Museum />
+          <Emperor walk={walk} />
+          <Wakes />
           <Others />
+          <Scenes walk={walk} />
+        </Suspense>
+      )}
+      {walk && course && (
+        <Suspense fallback={null}>
+          <Course walk={walk} />
+        </Suspense>
+      )}
+      {walk && Show && (
+        <Suspense fallback={null}>
+          <Show />
         </Suspense>
       )}
     </>

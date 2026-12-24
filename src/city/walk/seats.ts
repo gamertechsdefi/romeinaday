@@ -1,8 +1,9 @@
 /**
- * Somewhere to sit: the stepped seats of the Colosseum and of the Ludus
- * Magnus. Given where the player stands, find the row underfoot and the place
+ * Somewhere to sit: the stepped seats of the Colosseum, the Circus and
+ * the Ludus Magnus. Given where the player stands, find the row underfoot and the place
  * to sit on it, facing the arena.
  */
+import { circusSeat } from "../circus/place";
 import { FOOTPRINTS, type Footprint } from "../data/footprints";
 import {
   ellipseNormal,
@@ -34,7 +35,7 @@ export type Seat = {
 
 /** The seat for someone standing at (x, y, z), if they stand on a row. */
 export function seatAt(x: number, y: number, z: number): Seat | null {
-  return colosseumSeat(x, y, z) ?? ludusSeat(x, y, z);
+  return colosseumSeat(x, y, z) ?? circusSeat(x, y, z) ?? ludusSeat(x, y, z);
 }
 
 function colosseumSeat(x: number, y: number, z: number): Seat | null {

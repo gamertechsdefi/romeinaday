@@ -17,6 +17,8 @@ import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
 import { HILLS, TIBER_POINTS, TIBER_WIDTH } from "../data/layout";
 import { generateDistricts } from "../districts/generateDistricts";
 import type { Pt } from "../lib/geo";
+import { toCourse } from "../swim/place";
+import { riverDistanceAt } from "../world/heightfield";
 
 /** The part of the world the map shows, metres. */
 export const BOUNDS = { x0: -2500, z0: -2800, x1: 2900, z1: 2500 };
@@ -250,6 +252,9 @@ export function whereAt(x: number, z: number): string {
   if (near) return LANDMARK_BY_ID.get(near)?.english ?? "";
   const art = FOOTPRINTS.find((f) => f.id === "artifact");
   if (art && footprintDistance(art, x, z) < 20) return "Artifact, the museum";
+  const { u, v } = toCourse(x, z);
+  if (u > -45 && u < 5 && Math.abs(v) < 30) return "The swimming race";
+  if (riverDistanceAt(x, z) < TIBER_WIDTH / 2) return "The Tiber";
   if (Math.hypot(x - HORREA.x, z - HORREA.z) < HORREA.r) return "The Emporium";
   for (const g of GARDENS) {
     if (Math.hypot(x - g.x, z - g.z) < g.r) return g.latin;

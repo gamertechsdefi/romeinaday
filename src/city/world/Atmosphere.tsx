@@ -90,7 +90,8 @@ export default function Atmosphere() {
       c.getTarget(target, false);
       c.getPosition(eye, false);
     } else if (street) {
-      target.set(PLAYER.x, PLAYER.y, PLAYER.z);
+      // Where the camera looks: the player, or the fight watched close by.
+      target.set(PLAYER.look[0], PLAYER.y, PLAYER.look[2]);
       eye.copy(camera.position);
     }
     const distance = c ? eye.distanceTo(target) : 3500;

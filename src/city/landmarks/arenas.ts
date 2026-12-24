@@ -26,6 +26,7 @@ import {
 import { T } from "../kit/templates";
 import type { Pt } from "../lib/geo";
 import { mulberry32 } from "../lib/geo";
+import { CAVEA, CIRCUS_SEATING, HEIGHT, TRACK } from "./circusPlan";
 import {
   ARENA_A,
   ARENA_B,
@@ -386,6 +387,8 @@ type CircusOpts = {
   cavea: number;
   height: number;
   storeys: { h: number; openW: number; openH: number }[];
+  /** The seats' cross-section, step by step; else plain slopes. */
+  seating?: [number, number][];
   spina?: boolean;
   obelisk?: boolean;
 };
@@ -415,7 +418,7 @@ export function circus(b: Builder, o: CircusOpts) {
     "marble",
     path,
     false,
-    [
+    o.seating ?? [
       [0, 0],
       [0, 3.5],
       [1.5, 3.5],
@@ -494,10 +497,11 @@ export function circus(b: Builder, o: CircusOpts) {
 
 export function circusMaximus(b: Builder) {
   circus(b, {
-    length: 600,
-    arenaW: 80,
-    cavea: 30,
-    height: 26,
+    length: TRACK.length,
+    arenaW: TRACK.width,
+    cavea: CAVEA,
+    height: HEIGHT,
+    seating: CIRCUS_SEATING,
     storeys: [
       { h: 9, openW: 3.8, openH: 6.6 },
       { h: 8.5, openW: 3.6, openH: 6 },

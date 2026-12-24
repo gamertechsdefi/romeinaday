@@ -7,6 +7,7 @@ import {
   type AnimationAction,
   AnimationMixer,
   BoxGeometry,
+  Color,
   CylinderGeometry,
   Group,
   LoopOnce,
@@ -16,7 +17,10 @@ import {
   SphereGeometry,
   Vector3,
 } from "three";
+import type { WeaponId } from "../crime/kit";
 import type { Character } from "../life/model";
+import { ripple } from "../swim/ripples";
+import { aim } from "./aim";
 import {
   CITIZEN_FEMALE_URL,
   CITIZEN_URL,
@@ -29,6 +33,10 @@ import {
   WALK_CLIP,
   WOOL,
 } from "./body";
+import { fists, PUNCH_S } from "./fists";
+import { makeRod, makeShield, oar, reins, rod, shield } from "./poses";
+import { swim } from "./swimming";
+import { weapon as makeWeapon } from "./weapons";
 
 /**
  * The walker's body: the man from body.ts, in undyed wool, played from the
@@ -58,6 +66,31 @@ export type Pose = {
   load: boolean;
   /** A basket of bread on the head. */
   basket: boolean;
+  /** Astride a horse, 0 to 1; and how high above their feet's place. */
+  ride: number;
+  lift: number;
+  /** Tipped forward with the horse, radians. */
+  tilt: number;
+  /** The reins given a shake: the pace of the gallop, 0 to 1. */
+  gallop: number;
+  /** Out of their depth, swimming or treading water. */
+  swim?: boolean;
+  /** Not to be seen now: hold still, at no cost. */
+  away?: boolean;
+  /** Changes with each blow they strike. */
+  strike?: number;
+  /** What they strike with; nothing for a bare fist. */
+  weapon?: WeaponId | null;
+  /** Dead in the street. */
+  fallen?: boolean;
+  /** Driving a chariot: how far they lean into it, 0..1, and to the side. */
+  drive?: { lean: number; side: number } | null;
+  /** At a skiff's oar: its round, and how hard, 0..1. */
+  oar?: { round: number; go: number } | null;
+  /** On guard with a shield: how high it is, 0..1. */
+  shield?: number | null;
+  /** Fishing: how far the rod dips, 0..1. */
+  rod?: number | null;
 };
 
 export function newPose(): Pose {
@@ -69,6 +102,10 @@ export function newPose(): Pose {
     busy: false,
     load: false,
     basket: false,
+    ride: 0,
+    lift: 0,
+    tilt: 0,
+    gallop: 0,
   };
 }
 
@@ -79,7 +116,8 @@ type Clip =
   | "Jump_Loop"
   | "Sitting_Enter"
   | "Sitting_Idle_Loop"
-  | "Sitting_Exit";
+  | "Sitting_Exit"
+  | "Sword_Attack";
 const LOOPS: Clip[] = [
   "Idle_Loop",
   "Walk_Loop",
@@ -115,8 +153,19 @@ function makeBasket() {
   return g;
 }
 
+/** The city watch: a madder tunic, a leather cap and a cudgel. */
+const WATCH_CLOTH = new Color("#7a2a1f");
+const LEATHER = new MeshStandardMaterial({ color: "#4a3323", roughness: 0.75 });
+const CAP = new SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, 1.75).scale(
+  0.95,
+  1.1,
+  1.1,
+);
+/** How long a weapon stays out, or fists up, after a blow, seconds. */
+const DRAWN = 3;
+
 /** Put `thing` at `offset` from `bone`'s rest place, in the body's own frame, and let it ride the bone. */
-function carry(
+export function carry(
   model: Object3D,
   bone: string,
   thing: Object3D,
@@ -132,6 +181,25 @@ function carry(
   b.attach(thing);
 }
 
+const at = new Vector3();
+const ahead = new Vector3();
+
+/** Knees out round the horse, hands to the reins, leaning into a gallop. */
+function astride(b: Parameters<typeof aim>[0], { ride, gallop }: Pose) {
+  b.model.updateMatrixWorld(true);
+  aim(b, "spine_01", "spine_03", [0, 1, 0.05 + 0.4 * gallop], ride);
+  for (const [s, x] of [
+    ["l", 1],
+    ["r", -1],
+  ] as const) {
+    aim(b, `thigh_${s}`, `calf_${s}`, [x * 0.62, -0.62, 0.62], ride);
+    aim(b, `calf_${s}`, `foot_${s}`, [x * 0.02, -1, -0.32], ride);
+    aim(b, `foot_${s}`, `ball_${s}`, [x * 0.2, -0.35, 1], ride);
+    aim(b, `upperarm_${s}`, `lowerarm_${s}`, [x * 0.2, -1, 0.3], ride);
+    aim(b, `lowerarm_${s}`, `hand_${s}`, [x * -0.3, 0.05, 1], ride);
+  }
+}
+
 /**
  * The body, dressed and animated from `pose`: the walker in undyed wool, or
  * in a life, the character's own.
@@ -139,53 +207,77 @@ function carry(
 export default function Citizen({
   pose,
   character,
+  watch = false,
+  cloth = WOOL,
 }: {
   pose: Pose;
   character?: Character | null;
+  /** One of the city watch. */
+  watch?: boolean;
+  cloth?: Color;
 }) {
   const man = useGLTF(CITIZEN_URL);
   const woman = useGLTF(CITIZEN_FEMALE_URL);
   const { scene, animations } = man;
 
-  const { model, mixer, actions, sack, basket } = useMemo(() => {
-    const male = kitFor(scene, "male", animations);
-    const female = kitFor(woman.scene, "female", animations);
-    const kit = character?.sex === "female" ? female : male;
-    const look: Look = character
-      ? {
-          cloth: WOOL,
-          skin: character.skin,
-          hair: character.hair,
-          hairColor: character.hairColor,
-          beard: false,
-        }
-      : LOOK;
-    const model = dress(kit, look);
-    // On the right shoulder, along the shoulders' line.
-    const sack = new Mesh(SACK.geometry, SACK.material);
-    sack.castShadow = true;
-    sack.visible = false;
-    // Placed in the body's own frame (metres, facing +z, right hand at -x),
-    // then handed to a bone keeping that placement, so it rides the walk
-    // whatever the skeleton's units.
-    carry(model, "spine_03", sack, new Vector3(-0.17, 0.24, -0.02));
-    const basket = makeBasket();
-    basket.visible = false;
-    carry(model, "Head", basket, new Vector3(0, 0.22, 0.02));
-    // Skinned bounds lag the pose; the walker is always in view, so never cull.
-    cullable(model, false);
-    const mixer = new AnimationMixer(model);
-    const actions = new Map<Clip, AnimationAction>();
-    for (const clip of kit.clips) {
-      const a = mixer.clipAction(clip);
-      if (!LOOPS.includes(clip.name as Clip)) {
-        a.setLoop(LoopOnce, 1);
-        a.clampWhenFinished = true;
+  const { model, mixer, actions, sack, basket, body, hand, held } =
+    useMemo(() => {
+      const male = kitFor(scene, "male", animations);
+      const female = kitFor(woman.scene, "female", animations);
+      const kit = character?.sex === "female" ? female : male;
+      const look: Look = character
+        ? {
+            cloth: watch ? WATCH_CLOTH : cloth,
+            skin: character.skin,
+            hair: character.hair,
+            hairColor: character.hairColor,
+            beard: false,
+          }
+        : LOOK;
+      const model = dress(kit, look);
+      // On the right shoulder, along the shoulders' line.
+      const sack = new Mesh(SACK.geometry, SACK.material);
+      sack.castShadow = true;
+      sack.visible = false;
+      // Placed in the body's own frame (metres, facing +z, right hand at -x),
+      // then handed to a bone keeping that placement, so it rides the walk
+      // whatever the skeleton's units.
+      carry(model, "spine_03", sack, new Vector3(-0.17, 0.24, -0.02));
+      if (watch) {
+        const cap = new Mesh(CAP, LEATHER);
+        carry(model, "Head", cap, new Vector3(0, 0.13, 0.015));
       }
-      actions.set(clip.name as Clip, a);
-    }
-    return { model, mixer, actions, sack, basket };
-  }, [scene, animations, woman.scene, character]);
+      // The watch always has one in hand; anyone else, only for a blow.
+      const hand = new Group();
+      if (watch) hand.add(makeWeapon("cudgel"));
+      model.getObjectByName("hand_r")?.add(hand);
+      const basket = makeBasket();
+      basket.visible = false;
+      carry(model, "Head", basket, new Vector3(0, 0.22, 0.02));
+      // Skinned bounds lag the pose; the walker is always in view, so never cull.
+      cullable(model, false);
+      const mixer = new AnimationMixer(model);
+      const actions = new Map<Clip, AnimationAction>();
+      for (const clip of kit.clips) {
+        const a = mixer.clipAction(clip);
+        if (!LOOPS.includes(clip.name as Clip)) {
+          a.setLoop(LoopOnce, 1);
+          a.clampWhenFinished = true;
+        }
+        actions.set(clip.name as Clip, a);
+      }
+      const bone: Record<string, Object3D> = {};
+      model.traverse((o) => {
+        bone[o.name] ??= o;
+      });
+      const body = { model, bone };
+      // Made when first needed.
+      const held = {
+        shield: null as Object3D | null,
+        rod: null as Object3D | null,
+      };
+      return { model, mixer, actions, sack, basket, body, hand, held };
+    }, [scene, animations, woman.scene, character, watch, cloth]);
 
   // Start the clips here, paired with stopping them on cleanup (which
   // development's strict mode runs between two mounts).
@@ -205,11 +297,29 @@ export default function Citizen({
     () => ({
       sit: "standing" as "standing" | "entering" | "seated" | "leaving",
       weights: new Map<Clip, number>(),
+      strike: 0,
+      /** Seconds left of a blow, and how far fallen, 0..1. */
+      blow: 0,
+      fall: 0,
+      /** Seconds since a punch, and which hand; since the last blow; how far
+       * the fists are up; and what is in the hand. */
+      punch: 9,
+      left: false,
+      since: 9,
+      guard: 0,
+      held: null as WeaponId | null,
+      /** In the water, and stretched out in it, 0..1; the arms' round; and
+       * until the next ring in the water, seconds. */
+      wet: 0,
+      lie: 0,
+      stroke: 0,
+      ring: 0,
     }),
     [],
   );
 
   useFrame((_, delta) => {
+    if (pose.away) return;
     const dt = Math.min(delta, 0.1);
     const play = (name: Clip) => {
       const a = actions.get(name);
@@ -240,10 +350,49 @@ export default function Citizen({
     pose.seated = state.sit !== "standing";
     pose.busy = state.sit === "entering" || state.sit === "leaving";
 
+    if ((pose.strike ?? 0) !== state.strike) {
+      state.strike = pose.strike ?? 0;
+      if (Date.now() - state.strike < 1000) {
+        state.since = 0;
+        if (watch || pose.weapon) {
+          play("Sword_Attack");
+          state.blow = 0.75;
+        } else {
+          state.punch = 0;
+          state.left = !state.left;
+        }
+      }
+    }
+    state.punch += dt;
+    state.since += dt;
+    state.blow = Math.max(0, state.blow - dt);
+    if (!watch) {
+      const now = pose.weapon ?? null;
+      if (now !== state.held) {
+        state.held = now;
+        hand.clear();
+        if (now) hand.add(makeWeapon(now));
+      }
+      hand.visible =
+        (state.since < DRAWN || pose.shield != null) &&
+        pose.ride < 0.5 &&
+        !pose.swim &&
+        !pose.drive &&
+        !pose.oar;
+    }
+    state.fall = Math.min(
+      1,
+      Math.max(0, state.fall + dt * (pose.fallen ? 2.2 : -2.6)),
+    );
+
     const want = new Map<Clip, number>();
-    if (state.sit === "entering") want.set("Sitting_Enter", 1);
+    if (pose.fallen) want.set("Idle_Loop", 1);
+    else if (state.blow > 0.1) want.set("Sword_Attack", 1);
+    else if (state.sit === "entering") want.set("Sitting_Enter", 1);
     else if (state.sit === "seated") want.set("Sitting_Idle_Loop", 1);
     else if (state.sit === "leaving") want.set("Sitting_Exit", 1);
+    else if (pose.ride > 0.5) want.set("Idle_Loop", 1);
+    else if (pose.swim) want.set("Idle_Loop", 1);
     else if (pose.airborne) want.set("Jump_Loop", 1);
     else if (pose.speed < 0.15) want.set("Idle_Loop", 1);
     else {
@@ -260,7 +409,7 @@ export default function Citizen({
       jog.timeScale = Math.min(1.3, Math.max(0.7, pose.speed / JOG_CLIP));
 
     // Ease every clip's weight towards what's wanted.
-    const k = 1 - Math.exp(-dt * 10);
+    const k = 1 - Math.exp(-dt * (state.blow > 0 ? 22 : 10));
     for (const [name, a] of actions) {
       const w = state.weights.get(name) ?? 0;
       const next = w + ((want.get(name) ?? 0) - w) * k;
@@ -270,6 +419,67 @@ export default function Citizen({
     sack.visible = pose.load;
     basket.visible = pose.basket;
     mixer.update(dt);
+    const tilt = pose.tilt * pose.ride;
+    // Onto their back, faster as they go.
+    const fall = state.fall ** 2;
+    model.rotation.x = tilt - (fall * Math.PI) / 2;
+    model.position.y = pose.lift * Math.cos(tilt) + 0.13 * fall;
+    model.position.z = pose.lift * Math.sin(tilt);
+    if (pose.ride > 0) astride(body, pose);
+    model.rotation.y = 0;
+    const ease = 1 - Math.exp(-dt * 5);
+    state.wet += (Number(!!pose.swim) - state.wet) * ease * 1.4;
+    const off = pose.swim ? Math.min(1, pose.speed / 0.8) : 0;
+    state.lie += (off - state.lie) * ease * 0.7;
+    if (state.wet > 0.01) {
+      state.stroke += dt * (2.2 + 2.1 * pose.speed * state.lie);
+      swim(body, state.wet, state.lie, state.stroke);
+      state.ring -= dt;
+      if (pose.swim && state.ring <= 0) {
+        state.ring = 0.9 - 0.55 * state.lie;
+        model.parent?.getWorldPosition(at);
+        model.parent?.getWorldDirection(ahead);
+        const reach = 0.75 * state.lie;
+        ripple(
+          at.x + ahead.x * reach,
+          at.z + ahead.z * reach,
+          0.5 + 0.22 * pose.speed,
+        );
+      }
+    }
+    if (pose.drive) reins(body, pose.drive.lean, pose.drive.side);
+    if (pose.oar) oar(body, pose.oar.round, pose.oar.go);
+    if (pose.shield != null && !held.shield) {
+      held.shield = makeShield();
+      model.add(held.shield);
+    }
+    if (held.shield) held.shield.visible = pose.shield != null;
+    if (held.shield && pose.shield != null) {
+      model.updateMatrixWorld(true);
+      shield(body, held.shield, pose.shield);
+    }
+    if (pose.rod != null && !held.rod) {
+      held.rod = makeRod();
+      model.add(held.rod);
+    }
+    if (held.rod) held.rod.visible = pose.rod != null;
+    if (held.rod && pose.rod != null) {
+      model.updateMatrixWorld(true);
+      rod(body, held.rod, pose.rod);
+    }
+    // Fists up for a while after a punch, unless running or sat down.
+    const up =
+      !watch &&
+      !state.held &&
+      !pose.fallen &&
+      pose.ride < 0.1 &&
+      !pose.swim &&
+      !pose.drive &&
+      !pose.oar &&
+      state.sit === "standing" &&
+      (state.punch < PUNCH_S || (state.since < DRAWN && pose.speed < 2.5));
+    state.guard += (Number(up) - state.guard) * (1 - Math.exp(-dt * 16));
+    fists(body, state.guard, state.punch / PUNCH_S, state.left);
   });
 
   return <primitive object={model} />;

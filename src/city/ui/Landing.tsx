@@ -7,6 +7,7 @@ import { useLife } from "../life/store";
 import { cityStop } from "../life/travel";
 import { city, useCity } from "../state/store";
 import { PLAYER } from "../walk/player";
+import { AccountLine } from "./Account";
 import { KeyHelp } from "./Hints";
 import { LifeButtons } from "./LifeHud";
 import { RotateNote } from "./RotateHint";
@@ -93,8 +94,8 @@ export default function Landing() {
             Colosseum and the Forum, the baths and the aqueducts, and thousands
             of people going about their day. You are standing in{" "}
             <strong>Artifact</strong>, the city’s museum. Step out through the
-            portico and find the {STATS[0][0]} sights of Rome, or let an exhibit
-            take you straight to one.
+            portico and find the {STATS[0][0]} sights of Rome, or ask your
+            guide: <strong>Xeus Augustus</strong>, the emperor himself.
           </p>
           <dl className="mt-5 grid grid-cols-3 gap-2 max-sm:mt-4 short:hidden max-sm:[@media(max-height:700px)]:hidden border-y border-[var(--line)]/70 py-3 text-center">
             {STATS.map(([n, what]) => (
@@ -124,6 +125,7 @@ export default function Landing() {
             {/* A life needs the game server: offered only when it answers. */}
             <div className={online ? "" : "hidden"}>
               <LifeButtons />
+              <AccountLine />
             </div>
           </div>
 

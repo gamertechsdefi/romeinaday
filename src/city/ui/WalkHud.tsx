@@ -1,29 +1,35 @@
 "use client";
 
 import { useEffect } from "react";
+import { openPanel, useCrime } from "../crime/state";
 import { LANDMARKS } from "../data/landmarks";
 import { readHash, writeHash } from "../lib/hash";
 import { useLife } from "../life/store";
 import { city, useCity } from "../state/store";
+import Bag from "./Bag";
 import GoalPointer from "./GoalPointer";
 import Hints, { KeyHelp } from "./Hints";
 import { card, chip } from "./styles";
+import { Purse, Vital } from "./Vitals";
 
 /** Without a life: the sights still to find, and the way to the next. */
 function Quest() {
   const found = useCity((s) => s.discovered.length);
   const n = LANDMARKS.length;
+  const health = useCrime((s) => s.health);
+  const purse = useCrime((s) => s.purse);
   return (
     <section
       aria-label="Sights of Rome"
       className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-64 px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6 short:left-3 short:top-3`}
     >
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-[family-name:var(--display)] text-[0.78rem] tracking-[0.16em]">
+      <div className="flex items-center justify-between">
+        <h2 className="font-[family-name:var(--display)] whitespace-nowrap text-[0.74rem] tracking-[0.06em]">
           SIGHTS OF ROME
         </h2>
-        <span className="text-xs tabular-nums text-[var(--ink-soft)]">
+        <span className="flex items-center gap-2 text-xs tabular-nums text-[var(--ink-soft)]">
           {found} / {n}
+          <Purse denarii={purse} />
         </span>
       </div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--line)]/40">
@@ -34,9 +40,16 @@ function Quest() {
       </div>
       <GoalPointer className="mt-2" />
       <div className="mt-2 flex items-center gap-1.5">
-        <p className="flex-1 text-[0.6rem] text-[var(--ink-soft)]">
-          Walk up to a monument to find it
-        </p>
+        <div className="mr-1 flex-1">
+          <Vital kind="health" label="HEALTH" low="DYING" value={health} />
+        </div>
+        <button
+          type="button"
+          className={`${chip} py-0.5 text-[0.65rem]`}
+          onClick={() => openPanel("bag")}
+        >
+          Bag
+        </button>
         <button
           type="button"
           className={`${chip} py-0.5 text-[0.65rem]`}
@@ -71,6 +84,7 @@ export default function WalkHud() {
     <>
       {ready && !living && <Quest />}
       {ready && <Hints />}
+      {ready && <Bag />}
       {ready ? (
         <div
           className={`${card} pointer-events-none absolute bottom-6 left-6 rounded-lg px-3 py-2 text-xs text-[var(--ink-soft)] max-sm:hidden touch:hidden`}

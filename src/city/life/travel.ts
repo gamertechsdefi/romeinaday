@@ -4,6 +4,7 @@
  * on open ground to stand on, found from the city's data.
  */
 
+import { corner, RING } from "../arena/ring";
 import { museumStart } from "../artifact/plan";
 import { FOOTPRINTS, footprintDistance } from "../data/footprints";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
@@ -12,6 +13,7 @@ import {
   type Building,
   generateDistricts,
 } from "../districts/generateDistricts";
+import { ACROSS, ARRIVE, toWorld } from "../swim/place";
 import { SPAWN } from "../walk/player";
 import { groundAt } from "../world/heightfield";
 import type { Life } from "./model";
@@ -105,7 +107,30 @@ function city(): Destination[] {
       group: "city",
       ...museumStart(),
     },
+    {
+      id: "swimming",
+      name: "The swimming race, on the Tiber",
+      group: "city",
+      ...toWorld(ARRIVE.u, ARRIVE.v),
+      yaw: ACROSS,
+    },
+    {
+      id: "school",
+      name: "The gladiators' school, to train",
+      group: "city",
+      ...corner(RING.school),
+    },
   ];
+  // What there is to do by the river and in the streets.
+  for (const [id, name] of [
+    ["boats:campus", "The boat landing, on the Campus Martius"],
+    ["fishing:0", "Fishing, off the Emporium quay"],
+    ["tavern:emporium", "Dice, at the Stork by the Emporium"],
+    ["tavern:colosseum", "Dice, at the Seven Sages by the Colosseum"],
+  ]) {
+    const p = placeById(id);
+    if (p) stops.push({ id, name, group: "city", x: p.x, z: p.z, yaw: p.yaw });
+  }
   for (const l of LANDMARKS) {
     if (l.id === "colosseum") {
       // The walk's own start, on the Sacred Way by the Colosseum.

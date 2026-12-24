@@ -14,8 +14,30 @@ type Query = (sql: string, params?: unknown[]) => Promise<Rows>;
 
 export type Db = {
   /** The account a session token belongs to (its hash is what is stored). */
-  playerByToken(tokenHash: string): Promise<string | null>;
+  playerByToken(
+    tokenHash: string,
+  ): Promise<{ id: string; username: string | null } | null>;
+  /** A new guest, signed in with this token. */
   createPlayer(id: string, tokenHash: string): Promise<void>;
+  /** Sign another browser in to an account, or out of it. */
+  addSession(playerId: string, tokenHash: string): Promise<void>;
+  endSession(tokenHash: string): Promise<void>;
+  /** Give a guest a name and password: false if the name is taken. */
+  register(
+    playerId: string,
+    username: string,
+    passwordHash: string,
+    recoveryHash: string,
+  ): Promise<boolean>;
+  playerByName(
+    username: string,
+  ): Promise<{ id: string; passwordHash: string } | null>;
+  /** Swap a recovery code for a new password and code, signing out everywhere. */
+  recover(
+    username: string,
+    recoveryHash: string,
+    next: { passwordHash: string; recoveryHash: string },
+  ): Promise<string | null>;
   loadLife(playerId: string): Promise<{ lifeId: string; life: unknown } | null>;
   /** Store the life, and the ledger entries not yet written. */
   saveLife(
@@ -53,6 +75,23 @@ const SCHEMA = [
     primary key (life_id, entry)
   )`,
   "create index if not exists ledger_player on ledger (player_id)",
+  // Accounts with a name, signed in on any number of browsers.
+  "alter table players add column if not exists username text",
+  "alter table players add column if not exists password_hash text",
+  "alter table players add column if not exists recovery_hash text",
+  "create unique index if not exists players_username on players (username)",
+  `create table if not exists sessions (
+    token_hash text primary key,
+    player_id uuid not null references players(id) on delete cascade,
+    created_at timestamptz not null default now()
+  )`,
+  "create index if not exists sessions_player on sessions (player_id)",
+  // Each player's one token used to be kept with them: move it over, once.
+  "alter table players alter column token_hash drop not null",
+  `insert into sessions (token_hash, player_id)
+    select token_hash, id from players where token_hash is not null
+    on conflict do nothing`,
+  "update players set token_hash = null where token_hash is not null",
 ];
 
 function make(
@@ -63,16 +102,77 @@ function make(
   return {
     async playerByToken(tokenHash) {
       const { rows } = await query(
-        "update players set last_seen = now() where token_hash = $1 returning id",
+        `update players p set last_seen = now() from sessions s
+         where s.token_hash = $1 and p.id = s.player_id
+         returning p.id, p.username`,
         [tokenHash],
       );
-      return (rows[0]?.id as string | undefined) ?? null;
+      const row = rows[0];
+      return row
+        ? {
+            id: row.id as string,
+            username: (row.username as string | null) ?? null,
+          }
+        : null;
     },
     async createPlayer(id, tokenHash) {
-      await query("insert into players (id, token_hash) values ($1, $2)", [
-        id,
-        tokenHash,
-      ]);
+      await transaction(async (q) => {
+        await q("insert into players (id) values ($1) on conflict do nothing", [
+          id,
+        ]);
+        await q(
+          `insert into sessions (token_hash, player_id) values ($1, $2)
+           on conflict do nothing`,
+          [tokenHash, id],
+        );
+      });
+    },
+    async addSession(playerId, tokenHash) {
+      await query(
+        "insert into sessions (token_hash, player_id) values ($1, $2)",
+        [tokenHash, playerId],
+      );
+    },
+    async endSession(tokenHash) {
+      await query("delete from sessions where token_hash = $1", [tokenHash]);
+    },
+    async register(playerId, username, passwordHash, recoveryHash) {
+      try {
+        const { rows } = await query(
+          `update players
+           set username = $2, password_hash = $3, recovery_hash = $4
+           where id = $1 and username is null returning id`,
+          [playerId, username, passwordHash, recoveryHash],
+        );
+        return rows.length > 0;
+      } catch (e) {
+        // Unique violation: someone has the name.
+        if ((e as { code?: string }).code === "23505") return false;
+        throw e;
+      }
+    },
+    async playerByName(username) {
+      const { rows } = await query(
+        "select id, password_hash from players where username = $1",
+        [username],
+      );
+      const row = rows[0];
+      return row
+        ? { id: row.id as string, passwordHash: row.password_hash as string }
+        : null;
+    },
+    async recover(username, recoveryHash, next) {
+      let id: string | null = null;
+      await transaction(async (q) => {
+        const { rows } = await q(
+          `update players set password_hash = $3, recovery_hash = $4
+           where username = $1 and recovery_hash = $2 returning id`,
+          [username, recoveryHash, next.passwordHash, next.recoveryHash],
+        );
+        id = (rows[0]?.id as string | undefined) ?? null;
+        if (id) await q("delete from sessions where player_id = $1", [id]);
+      });
+      return id;
     },
     async loadLife(playerId) {
       const { rows } = await query(
@@ -112,14 +212,26 @@ function make(
   };
 }
 
+export function usesPostgres() {
+  return !!(process.env.DATABASE_URL || process.env.PGHOST);
+}
+
 /** Open the database, creating the tables if they are not there. */
 export async function openDb(): Promise<Db> {
   const url = process.env.DATABASE_URL;
   let db: Db;
   let query: Query;
-  if (url) {
+  if (usesPostgres()) {
     const { default: pg } = await import("pg");
-    const pool = new pg.Pool({ connectionString: url, max: 10 });
+    // Without a URL, `pg` reads PGHOST, PGUSER, PGPASSWORD, PGSSLMODE…
+    const pool = new pg.Pool({
+      ...(url ? { connectionString: url } : {}),
+      max: 10,
+      connectionTimeoutMillis: 10_000,
+    });
+    // An idle connection dropped (the database restarting) is replaced on
+    // the next query; unheard, the error would end the process.
+    pool.on("error", (e) => console.error("database connection lost", e));
     query = (sql, params) => pool.query(sql, params as unknown[]);
     db = make(
       query,
@@ -139,6 +251,9 @@ export async function openDb(): Promise<Db> {
       () => pool.end(),
     );
   } else {
+    // A container's disk goes with it, and the lives on it.
+    if (process.env.NODE_ENV === "production")
+      throw new Error("Set DATABASE_URL or PGHOST: lives need a real database");
     const { PGlite } = await import("@electric-sql/pglite");
     const dir = process.env.PGLITE_DIR ?? "./server/.data/pg";
     const { mkdirSync } = await import("node:fs");

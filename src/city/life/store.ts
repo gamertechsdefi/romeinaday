@@ -6,16 +6,44 @@
 import { useSyncExternalStore } from "react";
 import { floorHint } from "../artifact/plan";
 import {
-  playerJoined,
-  playerLeft,
+  beaten,
+  died,
+  downed,
+  forgetCrime,
+  handIn,
+  hitThem,
+  setHealth,
+  thief,
+  toCells,
+} from "../crime/state";
+import type { Table } from "../dice/rules";
+import {
+  blow,
+  farPlayers,
+  introduce,
+  nearPlayers,
   resetPresence,
   said,
   serverNow,
   setServerOffset,
-  snapshot,
+  setWatching,
 } from "../net/presence";
-import { type ChatLine, type Entered, FLAG, type Move } from "../net/protocol";
-import { gameServer, gameSocket, keepToken, readToken } from "../net/socket";
+import {
+  type Ask,
+  type Brawl,
+  type ChatLine,
+  type Entered,
+  FLAG,
+  type Move,
+  type Told,
+} from "../net/protocol";
+import {
+  dropToken,
+  gameServer,
+  gameSocket,
+  keepToken,
+  readToken,
+} from "../net/socket";
 import { city, getCity, subscribeCity } from "../state/store";
 import { PLAYER } from "../walk/player";
 import { type WorldTime, worldTime } from "./clock";
@@ -41,12 +69,20 @@ export type LifeState = {
   summary: DaySummary | null;
   /** The travel panel is open. */
   travelling: boolean;
+  /** The strongbox at home is open. */
+  boxOpen: boolean;
   /** Somewhere the walker should put the player (a journey's end, home at dawn). */
   teleport: { x: number; z: number; yaw: number; y?: number } | null;
   /** In bed until dawn. */
   asleep: boolean;
   instance: Entered["instance"] | null;
   chat: ChatLine[];
+  /** The name signed in with; null for a guest. */
+  username: string | null;
+  /** The account form: to save a guest's life, to sign in, or shut. */
+  account: "save" | "signIn" | null;
+  /** The account is being played in another browser, which took over. */
+  replaced: boolean;
 };
 
 let state: LifeState = {
@@ -57,10 +93,14 @@ let state: LifeState = {
   toasts: [],
   summary: null,
   travelling: false,
+  boxOpen: false,
   teleport: null,
   asleep: false,
   instance: null,
   chat: [],
+  username: null,
+  account: null,
+  replaced: false,
 };
 const SERVER: LifeState = state;
 const listeners = new Set<() => void>();
@@ -105,6 +145,47 @@ function toast(text: string, amount?: number, bad = false) {
   }, 3600);
 }
 
+/** Told when the server has timed this player home in the swimming race. */
+type RaceOver = (seconds: number, place: number, prize: number) => void;
+const raceOver = new Set<RaceOver>();
+export function onRaceOver(l: RaceOver) {
+  raceOver.add(l);
+}
+
+/** The same for the chariots; and for the dice on the table. */
+let droveIt: RaceOver = () => {};
+export function onDrove(l: RaceOver) {
+  droveIt = l;
+}
+let tableNow: (t: Table) => void = () => {};
+export function onTable(l: (t: Table) => void) {
+  tableNow = l;
+}
+
+/** Ask to play at something (server/play.ts); null if it may not be. */
+export function play(ask: Ask) {
+  return new Promise<Told | null>((resolve) => {
+    if (!state.living || state.asleep || state.status !== "online")
+      return resolve(null);
+    gameSocket().emit("play", ask, (a) => {
+      if (!a.ok) toast(a.reason, undefined, true);
+      resolve(a.ok ? a.data : null);
+    });
+  });
+}
+
+/** Into the next heat of the race, if the server allows it. */
+export function joinRace() {
+  type Heat = { heat: number; start: number; lane: number };
+  return new Promise<Heat | null>((resolve) => {
+    if (state.status !== "online") return resolve(null);
+    gameSocket().emit("swim", (a) => {
+      if (!a.ok) toast(a.reason, undefined, true);
+      resolve(a.ok ? a.data : null);
+    });
+  });
+}
+
 let wired = false;
 
 /** Open the connection (once), and say hello whenever it (re)connects. */
@@ -123,13 +204,22 @@ function connect() {
       keepToken(w.token);
       epoch = w.epoch;
       setServerOffset(w.now - Date.now());
-      set({ status: "online", life: w.life });
+      set({
+        status: "online",
+        life: w.life,
+        username: w.username,
+        replaced: false,
+      });
       // Back after a drop, in the middle of a life: go straight back in.
       if (state.living && w.life) enter();
     });
   });
-  s.on("disconnect", () => {
+  s.on("replaced", () => set({ replaced: true }));
+  s.on("disconnect", (why) => {
     set({ status: "offline" });
+    if (state.replaced) return;
+    // Let go by the server, Socket.IO leaves trying again to us.
+    if (why === "io server disconnect") setTimeout(() => s.connect(), 3000);
     if (state.living)
       toast("The city is out of reach: reconnecting…", undefined, true);
   });
@@ -145,25 +235,60 @@ function connect() {
   s.on("events", (events) => {
     for (const e of events) toast(e.text, e.amount, e.bad);
   });
-  s.on("teleport", (at) => set({ teleport: at }));
+  s.on("teleport", (at) => set({ teleport: at, boxOpen: false }));
+  s.on("cells", toCells);
+  s.on("downed", downed);
+  s.on("beaten", beaten);
+  s.on("hand", handIn);
+  s.on("thief", thief);
+  s.on("health", setHealth);
+  s.on("died", died);
+  s.on("blow", blow);
+  s.on("swam", (...how) => {
+    for (const l of raceOver) l(...how);
+  });
+  s.on("drove", (...how) => droveIt(...how));
+  s.on("table", (t) => tableNow(t));
   s.on("asleep", (asleep) => set({ asleep }));
   s.on("night", (summary) => set({ summary, asleep: false }));
-  s.on("snapshot", (t, seen) => snapshot(t, seen));
-  const count = (by: number) => {
-    const i = state.instance;
-    if (i) set({ instance: { ...i, players: Math.max(1, i.players + by) } });
-  };
-  s.on("joined", (p) => {
-    playerJoined(p);
-    count(1);
+  s.on("who", introduce);
+  s.on("near", nearPlayers);
+  s.on("far", farPlayers);
+  s.on("population", (players) => {
+    if (state.instance) set({ instance: { ...state.instance, players } });
   });
-  s.on("left", (id) => {
-    playerLeft(id);
-    count(-1);
-  });
+  s.on("watching", setWatching);
   s.on("chat", (line) => {
     said(line.from, line.text);
     set({ chat: [...state.chat, line].slice(-40) });
+  });
+}
+
+/** Say hello afresh, as whoever the kept token says. */
+function reintroduce() {
+  set({ living: false, life: null, username: null, status: "connecting" });
+  gameSocket().disconnect().connect();
+}
+
+/** What an account request comes back with: what went wrong, or nothing. */
+type Outcome = { problem: string } | { recovery: string | null };
+
+/** Ask the server, giving up if it does not answer. */
+function ask<T>(
+  send: (
+    reply: (a: { ok: true; data: T } | { ok: false; reason: string }) => void,
+  ) => void,
+  done: (data: T) => string | null,
+): Promise<Outcome> {
+  return new Promise((resolve) => {
+    const late = setTimeout(
+      () => resolve({ problem: "The city is out of reach: try again" }),
+      12_000,
+    );
+    send((a) => {
+      clearTimeout(late);
+      resolve(a.ok ? { recovery: done(a.data) } : { problem: a.reason });
+    });
   });
 }
 
@@ -175,7 +300,8 @@ function enter() {
       return;
     }
     const d = a.data;
-    resetPresence(d.roster);
+    resetPresence();
+    forgetCrime();
     const w = worldNow();
     if (w) {
       city.setDay(w.day);
@@ -214,6 +340,7 @@ subscribeCity(() => {
   if (state.living && !getCity().walking) {
     gameSocket().emit("leave");
     resetPresence();
+    forgetCrime();
     set({
       living: false,
       summary: null,
@@ -228,6 +355,59 @@ subscribeCity(() => {
 export const lifeActions = {
   /** Reach the server (the menu calls this, to know whether there is a life). */
   connect,
+
+  /** Open the account form, or shut it. */
+  showAccount(form: LifeState["account"]) {
+    set({ account: form });
+  },
+
+  /** A guest takes a name and password, to come back from anywhere. */
+  register(username: string, password: string) {
+    return ask<{ username: string; recovery: string }>(
+      (reply) => gameSocket().emit("register", username, password, reply),
+      (d) => {
+        set({ username: d.username });
+        return d.recovery;
+      },
+    );
+  },
+
+  signIn(username: string, password: string) {
+    return ask<{ token: string }>(
+      (reply) => gameSocket().emit("login", username, password, reply),
+      (d) => {
+        keepToken(d.token);
+        reintroduce();
+        return null;
+      },
+    );
+  },
+
+  /** A forgotten password, replaced for a recovery code. */
+  recover(username: string, code: string, password: string) {
+    return ask<{ token: string; recovery: string }>(
+      (reply) => gameSocket().emit("recover", username, code, password, reply),
+      (d) => {
+        keepToken(d.token);
+        reintroduce();
+        return d.recovery;
+      },
+    );
+  },
+
+  signOut() {
+    gameSocket().emit("logout", (a) => {
+      if (!a.ok) return;
+      dropToken();
+      reintroduce();
+    });
+  },
+
+  /** Take the life back from the other browser. */
+  playHere() {
+    set({ replaced: false, status: "connecting" });
+    gameSocket().connect();
+  },
 
   /** Open or close the form for a new life. */
   create(open: boolean) {
@@ -260,10 +440,48 @@ export const lifeActions = {
 
   /** Ask to do something; the server's rules decide. */
   act(action: Action) {
-    if (!state.living || state.asleep) return;
-    gameSocket().emit("act", action, (a) => {
-      if (!a.ok) toast(a.reason, undefined, true);
+    return new Promise<boolean>((resolve) => {
+      if (!state.living || state.asleep) return resolve(false);
+      gameSocket().emit("act", action, (a) => {
+        if (!a.ok) toast(a.reason, undefined, true);
+        resolve(a.ok);
+      });
     });
+  },
+
+  /** A hand in another player's purse; whether the server allows the try. */
+  rob(id: string) {
+    return new Promise<boolean>((resolve) => {
+      if (!state.living || state.asleep) return resolve(false);
+      gameSocket().emit("rob", id, (a) => {
+        if (!a.ok) toast(a.reason, undefined, true);
+        resolve(a.ok);
+      });
+    });
+  },
+
+  /** A blow at another player. */
+  strike(id: string, name: string) {
+    if (!state.living || state.asleep) return;
+    gameSocket().emit("strike", id, (a) => {
+      if (a.ok) hitThem(name, a.data.left);
+      else if (a.reason) toast(a.reason, undefined, true);
+    });
+  },
+
+  /** Among the crowd: a blow at a passer-by, one killed, or one of theirs
+   * landing. False without a life, where none of it reaches the server. */
+  brawl(what: Brawl) {
+    if (!state.living) return false;
+    if (!state.asleep)
+      gameSocket().emit("brawl", what, (a) => {
+        if (!a.ok && a.reason) toast(a.reason, undefined, true);
+      });
+    return true;
+  },
+
+  showBox(open: boolean) {
+    set({ boxOpen: open && state.living && !state.asleep });
   },
 
   /** Open or close the travel panel. */
@@ -305,13 +523,22 @@ export const lifeActions = {
 };
 
 /** The flags of a Move, from what the player is doing. */
-export function moveFlags(p: { airborne: boolean; sitting: boolean }) {
+export function moveFlags(p: {
+  airborne: boolean;
+  sitting: boolean;
+  riding: boolean;
+  chased: boolean;
+  boat: boolean;
+}) {
   const life = state.life;
   return (
     (life?.carrying ? FLAG.sack : 0) |
     (life?.basket ? FLAG.basket : 0) |
     (p.airborne ? FLAG.airborne : 0) |
-    (p.sitting ? FLAG.sitting : 0) |
+    // Both together: in a boat.
+    (p.sitting || p.boat ? FLAG.sitting : 0) |
+    (p.riding || p.boat ? FLAG.riding : 0) |
+    (p.chased ? FLAG.chased : 0) |
     (state.asleep ? FLAG.asleep : 0)
   );
 }

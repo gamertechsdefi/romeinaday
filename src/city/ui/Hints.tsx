@@ -1,9 +1,23 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useCrime } from "../crime/state";
+import { useLife } from "../life/store";
+import { usePlay } from "../play/state";
+import { useHorse } from "../ride/horse";
 import { useCity } from "../state/store";
+import { useSwim } from "../swim/state";
 import { INPUT } from "../walk/input";
+import { useGuide } from "../xeus/guide";
 import { card } from "./styles";
+
+/** Whether there is a weapon in hand. */
+export function useArmed() {
+  const living = useLife((s) => s.living);
+  const mine = useLife((s) => !!s.life?.kit.weapon);
+  const visitor = useCrime((s) => !!s.kit.weapon);
+  return living ? mine : visitor;
+}
 
 /** A key, drawn as a keycap. */
 export function Key({ children }: { children: ReactNode }) {
@@ -20,12 +34,73 @@ const KEYS = [
   ["Space", "jump"],
   ["Drag", "look"],
   ["M", "map"],
+  ["B", "bag"],
+  ["Q", "ask Xeus"],
+] as const;
+
+/** What the keys do in the middle of something. */
+const DRIVING = [
+  ["A D", "steer in and out"],
+  ["Shift", "whip them on"],
+  ["S", "hold them in"],
+] as const;
+const FIGHTING = [
+  ["Space", "raise your shield"],
+  ["X", "strike"],
+  ["W A S D", "step"],
+] as const;
+const ROWING = [
+  ["W A S D", "scull"],
+  ["Shift", "pull hard"],
+  ["Drag", "look"],
+  ["M", "map"],
+  ["Q", "ask Xeus"],
 ] as const;
 
 export function KeyHelp({ className = "" }: { className?: string }) {
+  const mode = usePlay((s) => s.mode);
+  const afloat = usePlay((s) => s.afloat);
+  const horse = useHorse();
+  const steal = useCrime((s) => s.mark);
+  const wet = useSwim((s) => s.wet);
+  const base =
+    horse === "none" || horse === "indoors"
+      ? KEYS
+      : [
+          ...KEYS,
+          [
+            "H",
+            horse === "riding"
+              ? "get down"
+              : horse === "near"
+                ? "get on"
+                : "call your horse",
+          ] as const,
+        ];
+  const foe = useCrime((s) => s.foe);
+  const armed = useArmed();
+  const own =
+    mode === "drive"
+      ? DRIVING
+      : mode === "fight"
+        ? FIGHTING
+        : afloat
+          ? ROWING
+          : null;
+  const keys = own ?? [
+    ...(wet ? base.filter(([k]) => k !== "Space") : base).map(([k, does]) =>
+      wet && k === "Shift"
+        ? (["Shift", "swim fast"] as const)
+        : wet && does === "walk"
+          ? ([k, "swim"] as const)
+          : ([k, does] as const),
+    ),
+    ...(steal ? [["G", steal[0].toLowerCase() + steal.slice(1)] as const] : []),
+    ...(foe ? [["X", `${armed ? "strike" : "punch"} ${foe}`] as const] : []),
+  ];
   return (
     <ul className={`flex flex-wrap gap-x-3 gap-y-1.5 ${className}`}>
-      {KEYS.map(([key, does]) => (
+      {keys.map(([key, does]) => (
         <li key={key} className="flex items-center gap-1.5">
           <Key>{key}</Key> {does}
         </li>
@@ -43,7 +118,11 @@ function Hint({ hint }: { hint: string }) {
   const shape =
     "rounded-full px-4 py-1.5 text-xs font-medium tracking-[0.02em]";
   if (!key)
-    return <span className={`${card} ${shape} text-[var(--ink)]`}>{text}</span>;
+    return (
+      <span className={`${card} ${shape} self-center text-[var(--ink)]`}>
+        {text}
+      </span>
+    );
   return (
     <button
       type="button"
@@ -67,10 +146,16 @@ function Hint({ hint }: { hint: string }) {
 export default function Hints() {
   const hint = useCity((s) => s.walkHint);
   const alt = useCity((s) => s.walkAlt);
-  if (!hint) return null;
+  // On a phone, above the strike button when that is there.
+  const foe = useCrime((s) => s.foe !== null);
+  const talking = useGuide((g) => g.open);
+  const dicing = usePlay((s) => s.mode === "table");
+  if ((!hint && !alt) || talking || dicing) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-24 flex flex-wrap justify-center gap-2 px-4 touch:bottom-[11.5rem] short:touch:inset-x-44 short:touch:bottom-24">
-      <Hint hint={hint} />
+    <div
+      className={`pointer-events-none absolute inset-x-0 bottom-24 flex flex-wrap justify-center gap-2 px-4 ${foe ? "touch:bottom-[20.75rem]" : "touch:bottom-[11.5rem]"} short:touch:inset-x-44 short:touch:bottom-24`}
+    >
+      {hint && <Hint hint={hint} />}
       {alt && <Hint hint={alt} />}
     </div>
   );

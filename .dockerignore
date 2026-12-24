@@ -1,0 +1,10 @@
+.git
+.next
+.vscode
+.env*
+node_modules
+public
+server/.data
+server/dist
+*.pem
+*.tsbuildinfo

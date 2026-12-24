@@ -9,6 +9,7 @@
  * frame: metres, origin at the footprint's centre on the levelled ground,
  * +z out through the door.
  */
+import { bathsFloor } from "../baths/plan";
 import { FOOTPRINTS, type Footprint } from "../data/footprints";
 import { groundAt } from "../world/heightfield";
 
@@ -165,14 +166,14 @@ export function toYaw(lx: number, lz: number) {
 export const museumGround = () => groundAt(MUSEUM.x, MUSEUM.z);
 
 /**
- * Standing at (x, z) inside the hall, a height just above its floor, for
+ * Standing at (x, z) inside the hall, or in the baths, a height just above its floor, for
  * landing there rather than on the roof; undefined anywhere else.
  */
 export function floorHint(x: number, z: number) {
   const p = toLocal(x, z);
   return Math.abs(p.x) < HALL_X && Math.abs(p.z) < HALL_Z
     ? museumGround() + FLOOR + 1.5
-    : undefined;
+    : bathsFloor(x, z);
 }
 
 /** Where a visit begins: inside the door, facing the great screen. */

@@ -7,16 +7,27 @@ import { GOODS } from "../economy/data";
 import { loafPrice } from "../life/model";
 import { placeById } from "../life/places";
 import { getLife, useLife } from "../life/store";
-import { placeOf, remote, type Sample, useSeen } from "../net/presence";
+import {
+  farDots,
+  placeOf,
+  remote,
+  type Sample,
+  useSeen,
+} from "../net/presence";
+import { HORSE } from "../ride/horse";
 import { city, getCity, useCity } from "../state/store";
 import { PLAYER } from "../walk/player";
 import { currentGoal } from "./goal";
 import {
   drawGoal,
   drawHome,
+  drawHorse,
   drawPlayer,
   drawSight,
+  drawSign,
   GOAL_COLOUR,
+  signs,
+  stables,
 } from "./Minimap";
 import {
   BOUNDS,
@@ -157,6 +168,40 @@ function MapCanvas({
         }
       }
 
+      const named = [
+        ...stables().map((p) => ({
+          x: p.x,
+          z: p.z,
+          kind: null,
+          name: "Horses",
+        })),
+        ...signs(),
+      ];
+      for (const p of named) {
+        const [sx, sy] = toScreen(p.x, p.z);
+        if (p.kind) drawSign(ctx, sx, sy, p.kind);
+        else drawHorse(ctx, sx, sy);
+        if (v.scale < 0.3) continue;
+        ctx.font = "600 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(246,238,219,0.9)";
+        ctx.strokeText(p.name, sx, sy + 9);
+        ctx.fillStyle = MAP_COLOURS.ink;
+        ctx.fillText(p.name, sx, sy + 9);
+      }
+      if (HORSE.has && !HORSE.riding)
+        drawHorse(ctx, ...toScreen(HORSE.x, HORSE.z), true);
+
+      // Those farther off, where they were in the last half minute.
+      ctx.fillStyle = "rgba(63, 107, 138, 0.55)";
+      for (const p of farDots()) {
+        const [sx, sy] = toScreen(p.x, p.z);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
       for (const id of seenRef.current) {
         const r = remote(id);
         const p = r && placeOf(r, sample);
@@ -349,6 +394,15 @@ function MapCanvas({
         </li>
         <li>
           <span className="text-[#3f6b8a]">●</span> Other players
+        </li>
+        <li>
+          <span className="text-[#7a4526]">∩</span> Horses to ride
+        </li>
+        <li>
+          <span className="text-[#4a4038]">⚔&#xFE0E;</span> Armourers
+        </li>
+        <li>
+          <span className="text-[#8e2f25]">▥</span> The watch&apos;s cells
         </li>
       </ul>
     </div>

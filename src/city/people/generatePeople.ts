@@ -10,6 +10,7 @@
  *   the afternoon, the Circus stands and the Colosseum on days of games, bread
  *   queues at the dole steps at dawn, porters at the Emporium's quay.
  */
+
 import { Color } from "three";
 import { HORREA, ROADS } from "../data/city";
 import {
@@ -19,6 +20,7 @@ import {
 } from "../data/footprints";
 import { TIBER_WIDTH } from "../data/layout";
 import { CELL } from "../districts/generateDistricts";
+import { circusRow } from "../landmarks/circusPlan";
 import { PALI as LUDUS_PALI, SAND as LUDUS_SAND } from "../landmarks/ludusPlan";
 import { hashCell, mulberry32, type Pt, toWorld } from "../lib/geo";
 import { hilliness, riverDistanceAt, smoothstep } from "../world/heightfield";
@@ -610,13 +612,9 @@ export function generatePeople() {
     });
   }
 
-  // On the Circus Maximus's seats, facing the track. The seating rises in
-  // two banks (see circus() in landmarks/arenas.ts).
+  // On the Circus Maximus's seats, facing the track.
   const circus = footprint("circus");
-  const seat = (o: number) =>
-    o < 12
-      ? 4.2 + ((o - 1.5) * (11.7 - 4.2)) / 10.5
-      : 13 + ((o - 12.6) * (21.3 - 13)) / 11.4;
+  const seat = (o: number) => circusRow(o)?.y ?? 4.2;
   for (let i = 0; i < 1600; i++) {
     const side = rng() < 0.5 ? -1 : 1;
     const o = rng() < 0.5 ? 2.5 + rng() * 9 : 13.5 + rng() * 10;

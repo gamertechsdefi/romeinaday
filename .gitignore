@@ -42,3 +42,6 @@ next-env.d.ts
 
 # the game server's embedded database in development
 /server/.data/
+
+# the game server, bundled
+/server/dist/

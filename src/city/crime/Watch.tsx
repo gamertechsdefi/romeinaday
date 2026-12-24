@@ -1,0 +1,369 @@
+"use client";
+
+import { useFrame } from "@react-three/fiber";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type { Group } from "three";
+import { venueIn } from "../arena/venues";
+import { getLife, lifeActions } from "../life/store";
+import { placeOf, remote, type Sample, seenPlayers } from "../net/presence";
+import { FLAG } from "../net/protocol";
+import { dropHorse, herd } from "../ride/herd";
+import { HORSE, SADDLE } from "../ride/horse";
+import { swims } from "../swim/place";
+import Citizen, { newPose } from "../walk/Citizen";
+import type { Walk } from "../walk/physics";
+import { PLAYER } from "../walk/player";
+import { personAt, STREET, turnOn } from "../walk/Townspeople";
+import { FOES, strike } from "./brawl";
+import { GUARDS, GUARDS_MOST, hitGuard, makeChase } from "./chase";
+import { blowOf } from "./kit";
+import {
+  BLOW_GAP_S,
+  BLOW_REACH,
+  DOWN_S,
+  HEAT,
+  leaves,
+  NOTICED,
+  PICK_S,
+  REACH,
+  ROB_S,
+  SLIPS,
+} from "./rules";
+import {
+  CRIME,
+  cool,
+  earn,
+  type Foe,
+  heatNow,
+  hitThem,
+  isThief,
+  jailed,
+  killing,
+  kitNow,
+  laidLow,
+  type Mark,
+  note,
+  show,
+  wrong,
+} from "./state";
+import { beatVisitor, heal } from "./visitor";
+
+const LOOKS = Array.from({ length: GUARDS_MOST }, (_, i) => ({
+  name: "The watch",
+  sex: "male" as const,
+  skin: (i * 2 + 1) % 6,
+  hair: "Hair_Buzzed",
+  hairColor: "#2b1d14",
+  origin: "",
+}));
+
+function Guardsman({ i }: { i: number }) {
+  const group = useRef<Group>(null);
+  const pose = useRef(newPose());
+  const key = `guard${i}`;
+  useEffect(() => () => dropHorse(key), [key]);
+  useFrame((_, delta) => {
+    const g = GUARDS[i];
+    const o = group.current;
+    if (!o) return;
+    o.visible = g.on;
+    pose.current.away = !g.on;
+    if (!g.on || !g.mounted) dropHorse(key);
+    if (!g.on) return;
+    o.position.set(g.x, g.y, g.z);
+    o.rotation.y = g.yaw;
+    const p = pose.current;
+    p.ride = g.mounted ? 1 : 0;
+    p.speed = g.mounted ? 0 : g.speed;
+    p.strike = g.struck;
+    p.fallen = g.down > 0;
+    p.lift = 0;
+    if (g.mounted) {
+      const h = herd().put(key, g, 3, Math.min(delta, 0.1));
+      p.lift = SADDLE + h.rise;
+      p.tilt = h.tilt;
+      p.gallop = Math.min(1, Math.max(0, (g.speed - 5) / 4));
+    }
+  });
+  return (
+    <group ref={group} visible={false}>
+      <Citizen pose={pose.current} character={LOOKS[i]} watch />
+    </group>
+  );
+}
+
+const sample: Sample = { t: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, flags: 0 };
+
+/** Where a mark is now, or null if gone. */
+function whereIs(m: Mark | Foe): { x: number; z: number } | null {
+  if (m.kind === "guard") return GUARDS[m.id];
+  if (m.kind === "stranger") return personAt(m.id);
+  const r = remote(m.id);
+  return r ? placeOf(r, sample) : null;
+}
+
+/** Whom a blow would land on: another player, the watch, or a passer-by. */
+function findFoe(): Foe | null {
+  let best: Foe | null = null;
+  let bestD = BLOW_REACH + 0.3;
+  const nearer = (x: number, z: number) => {
+    const d = Math.hypot(x - PLAYER.x, z - PLAYER.z);
+    if (d >= bestD) return false;
+    bestD = d;
+    return true;
+  };
+  for (const id of seenPlayers()) {
+    const r = remote(id);
+    const s = r && placeOf(r, sample);
+    if (!s || s.flags & FLAG.asleep || swims(s.y)) continue;
+    if (Date.now() - r.fell < DOWN_S * 1000) continue;
+    if (nearer(s.x, s.z)) best = { kind: "player", id, name: r.who.name };
+  }
+  GUARDS.forEach((g, i) => {
+    if (g.on && g.down <= 0 && nearer(g.x, g.z))
+      best = { kind: "guard", id: i, name: "Watchman" };
+  });
+  // Whoever is fighting back comes before those only passing.
+  for (const [i, f] of FOES)
+    if (f.mode !== "dead" && nearer(f.x, f.z))
+      best = { kind: "stranger", id: i, name: f.name };
+  if (best) return best;
+  return STREET.i >= 0 && STREET.d < 1.7
+    ? { kind: "stranger", id: STREET.i, name: "passer-by" }
+    : null;
+}
+
+/** The nearest purse there is to put a hand in. */
+function findMark(): Mark | null {
+  let best: Mark | null = null;
+  let bestD = REACH;
+  for (const id of seenPlayers()) {
+    const r = remote(id);
+    const s = r && placeOf(r, sample);
+    if (!s || swims(s.y)) continue;
+    const thief = isThief(id);
+    if (Date.now() - r.fell < DOWN_S * 1000) continue;
+    if (s.flags & FLAG.asleep || (!thief && s.flags & FLAG.riding)) continue;
+    const d = Math.hypot(s.x - PLAYER.x, s.z - PLAYER.z) - (thief ? 1 : 0);
+    if (d < bestD) {
+      bestD = d;
+      best = {
+        kind: thief ? "thief" : "player",
+        id,
+        label: thief ? "Take back what is yours" : `Rob ${r.who.name}`,
+      };
+    }
+  }
+  if (best) return best;
+  return STREET.i >= 0 && STREET.d < 1.7 && !FOES.has(STREET.i)
+    ? { kind: "stranger", id: STREET.i, label: "Pick a pocket" }
+    : null;
+}
+
+/**
+ * Crime and its consequences: the hand in the purse, and the watch that
+ * comes running. All on this device but the money and the heat, which in a
+ * life are the server's.
+ */
+export default function Watch({ walk }: { walk: Walk }) {
+  const chase = useMemo(() => makeChase(walk), [walk]);
+  // Bodies are made the first time they are needed, and kept.
+  const [bodies, setBodies] = useState(0);
+  const look = useRef(0);
+  useEffect(() => () => chase.clear(), [chase]);
+  useEffect(() => {
+    // For tests in development, like `__walk`.
+    if (process.env.NODE_ENV !== "production")
+      Object.assign(window, {
+        __crime: { CRIME, GUARDS, STREET, personAt, FOES, show },
+      });
+  }, []);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1);
+    const now = Date.now();
+    const lived = getLife();
+    const life = lived.living ? lived.life : null;
+    if (life) CRIME.heat = 0;
+    else {
+      cool(dt);
+      heal(dt, walk.state.speed < 0.2);
+    }
+    const heat = heatNow();
+    const stars = leaves(heat);
+    if (stars > bodies) setBodies(stars);
+    const inside = !!venueIn(PLAYER.x, PLAYER.z);
+    const down = laidLow();
+    const out = !down && !jailed();
+
+    /* The hand in the purse. */
+    const able =
+      !HORSE.riding &&
+      !CRIME.hiding &&
+      !walk.state.swimming &&
+      !inside &&
+      out &&
+      CRIME.beaten === 0 &&
+      !lived.asleep &&
+      !life?.carrying &&
+      !life?.basket;
+    look.current -= dt;
+    if (look.current <= 0) {
+      look.current = 0.2;
+      CRIME.mark = able && !CRIME.task ? findMark() : null;
+      CRIME.foe = able ? findFoe() : null;
+    }
+    const foe = CRIME.foe;
+    if (CRIME.hit && foe && able && now - CRIME.struckAt > BLOW_GAP_S * 1000) {
+      CRIME.struckAt = now;
+      const them = whereIs(foe);
+      if (them) PLAYER.yaw = Math.atan2(them.x - PLAYER.x, them.z - PLAYER.z);
+      CRIME.at = now;
+      CRIME.task = null;
+      if (foe.kind === "player") lifeActions.strike(foe.id, foe.name);
+      else if (foe.kind === "guard") {
+        const g = GUARDS[foe.id];
+        const felled = hitGuard(g, blowOf(kitNow()));
+        hitThem(foe.name, g.health);
+        if (!lifeActions.brawl(felled ? "fell" : "guard")) {
+          if (felled) killing();
+          else wrong(HEAT.watch);
+        }
+        if (felled) note("He is down, and the rest will want you for it");
+      } else {
+        const f = turnOn(foe.id);
+        if (f && f.mode !== "dead") {
+          const dead = strike(f);
+          if (!lifeActions.brawl(dead ? "kill" : "hit")) {
+            if (!dead) wrong(HEAT.struck);
+            else {
+              killing();
+              const n = 2 + Math.floor(Math.random() * 6);
+              earn(n);
+              note(`${f.name} is dead. You take ${n} denarii`);
+            }
+          }
+        }
+      }
+    }
+    CRIME.hit = false;
+    const wrongdoing = () => {
+      CRIME.at = Date.now();
+    };
+    if (CRIME.press && CRIME.mark && !CRIME.task) {
+      const mark = CRIME.mark;
+      const task = {
+        mark,
+        t: 0,
+        of: mark.kind === "stranger" ? PICK_S : ROB_S,
+        left: false,
+      };
+      CRIME.task = task;
+      if (mark.kind !== "stranger")
+        lifeActions.rob(mark.id).then((ok) => {
+          if (!ok && CRIME.task === task) CRIME.task = null;
+        });
+    }
+    CRIME.press = false;
+    const task = CRIME.task;
+    if (task) {
+      task.t += dt;
+      const at = whereIs(task.mark);
+      const d = at ? Math.hypot(at.x - PLAYER.x, at.z - PLAYER.z) : 99;
+      if (!able || d > SLIPS) {
+        CRIME.task = null;
+        if (able) note("Too far: stay close to them");
+      } else if (task.t >= task.of) {
+        CRIME.task = null;
+        // Between players the server has the last word, and says it.
+        if (task.mark.kind !== "stranger") wrongdoing();
+        else if (life) {
+          wrongdoing();
+          const id = task.mark.id;
+          const was = life.heat;
+          lifeActions.act({ type: "pickPocket" }).then(() => {
+            // Felt it: they won't stand for that.
+            if (heatNow() - was >= HEAT.noticed - 1) turnOn(id);
+          });
+        } else if (now - CRIME.at < 5000) {
+          note("Not so soon: lie low a moment");
+        } else {
+          wrongdoing();
+          const felt = Math.random() < NOTICED;
+          wrong(felt ? HEAT.noticed : HEAT.picked);
+          if (felt) turnOn(task.mark.id);
+          else earn(1 + Math.floor(Math.random() * 4));
+          note(
+            felt
+              ? "Thief! They felt your hand"
+              : "Got it! Start a life in Rome to keep what you take",
+          );
+        }
+      }
+    }
+
+    /* The watch. */
+    const fresh = (now - Math.max(CRIME.at, CRIME.seenAt)) / 1000;
+    const r = chase.update(
+      {
+        x: PLAYER.x,
+        y: PLAYER.y,
+        z: PLAYER.z,
+        yaw: PLAYER.yaw,
+        riding: HORSE.riding,
+        speed: walk.state.speed,
+        hidden: CRIME.hiding,
+        crowd: inside,
+        down,
+      },
+      out ? stars : 0,
+      fresh,
+      dt,
+    );
+    if (r.seen) CRIME.seenAt = now;
+    CRIME.seen = r.seen;
+    for (let n = 0; n < r.hits; n++) {
+      CRIME.task = null;
+      if (!lifeActions.brawl("watch")) beatVisitor();
+    }
+    if (stars === 0) CRIME.hiding = false;
+
+    show({
+      stars,
+      seen: now - CRIME.seenAt < 700,
+      hiding: CRIME.hiding,
+      crowd: inside,
+      downed: CRIME.downed > now,
+      beaten:
+        CRIME.beaten > 0
+          ? Math.max(1, Math.ceil((CRIME.beaten - now) / 1000))
+          : 0,
+      cells: CRIME.cells > now ? Math.ceil((CRIME.cells - now) / 1000) : 0,
+      mark: CRIME.mark?.label ?? null,
+      foe: CRIME.foe?.name ?? null,
+    });
+    // One object for as long as one task lasts, or the bar would restart.
+    if (!!CRIME.task !== !!shownTask.current) {
+      shownTask.current = CRIME.task
+        ? {
+            label:
+              CRIME.task.mark.kind === "stranger"
+                ? "Picking a pocket: stay close"
+                : `${CRIME.task.mark.label}: stay close`,
+            seconds: CRIME.task.of,
+          }
+        : null;
+      show({ task: shownTask.current });
+    }
+  });
+  const shownTask = useRef<{ label: string; seconds: number } | null>(null);
+
+  return (
+    <Suspense fallback={null}>
+      {Array.from({ length: Math.min(GUARDS_MOST, bodies) }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: they are their number
+        <Guardsman key={i} i={i} />
+      ))}
+    </Suspense>
+  );
+}

@@ -10,11 +10,8 @@ import {
 } from "@react-three/postprocessing";
 import { type BloomEffect, ToneMappingMode } from "postprocessing";
 import { useRef } from "react";
+import type { Quality } from "./quality";
 import { LAMPS } from "./sun";
-
-/** Best first. "off" renders without the composer at all. */
-export const QUALITIES = ["high", "low", "off"] as const;
-export type Quality = (typeof QUALITIES)[number];
 
 /** Bloom strength once the lamps are fully lit. */
 const BLOOM = 0.9;

@@ -99,6 +99,15 @@
 }
 
 /* A need running low: the bar's light throbs. */
+@keyframes fill-up {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @keyframes vital-low {
   0%,
   100% {

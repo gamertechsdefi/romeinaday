@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { openPanel, useCrime } from "../crime/state";
 import { SECONDS_PER_HOUR } from "../life/clock";
-import { journey, loafPrice, RENT_WEEK, TRADES } from "../life/model";
+import { canRide, journey, loafPrice, RENT_WEEK, TRADES } from "../life/model";
 import { lifeActions, useLife, worldNow } from "../life/store";
 import { destinations } from "../life/travel";
 import { city, useCity } from "../state/store";
@@ -10,98 +11,24 @@ import { PLAYER } from "../walk/player";
 import { LAST_HOUR } from "../world/sun";
 import GoalPointer from "./GoalPointer";
 import { card, chip } from "./styles";
-
-const ICONS = {
-  // A round loaf, scored.
-  fed: (
-    <path
-      d="M3 11.5C3 7.9 6.1 5.5 10 5.5s7 2.4 7 6c0 1.4-1 2-2.2 2H5.2C4 13.5 3 12.9 3 11.5Zm4.2-3.2 1.3 2.4m1.5-3 1 2.6m1.8-2.1.8 2.3"
-      fill="currentColor"
-      stroke="var(--parchment)"
-      strokeWidth="0.9"
-      strokeLinecap="round"
-    />
-  ),
-  // The moon.
-  rested: (
-    <path
-      d="M13.5 3.5a6.5 6.5 0 1 0 3 9.6 5.2 5.2 0 0 1-3-9.6Z"
-      fill="currentColor"
-    />
-  ),
-} as const;
-
-/** Colour of a need by how full it is: well, wanting, or in trouble. */
-function tone(value: number) {
-  if (value >= 60)
-    return { bar: "from-[#5f7041] to-[#8a9a5b]", ink: "#5f7041" };
-  if (value >= 30)
-    return { bar: "from-[#a87a16] to-[#d4a53a]", ink: "#a07a1c" };
-  return { bar: "from-[#8e2f25] to-[#c4553a]", ink: "#8e2f25" };
-}
-
-/** One need: its sign, a segmented bar that eases to its level, the number. */
-function Vital({
-  kind,
-  label,
-  low,
-  value,
-}: {
-  kind: keyof typeof ICONS;
-  label: string;
-  low: string;
-  value: number;
-}) {
-  const v = Math.max(0, Math.min(100, Math.round(value)));
-  const t = tone(v);
-  const danger = v < 25;
-  return (
-    <div className="flex items-center gap-2" title={`${label}: ${v} of 100`}>
-      <span
-        className="flex size-7 shrink-0 items-center justify-center rounded-full border-2 bg-[var(--parchment)]"
-        style={{ borderColor: t.ink, color: t.ink }}
-      >
-        <svg viewBox="0 0 20 20" className="size-4" aria-hidden="true">
-          {ICONS[kind]}
-        </svg>
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between text-[0.62rem] tracking-[0.12em]">
-          <span className="text-[var(--ink-soft)]">{label}</span>
-          <span className="font-semibold tabular-nums" style={{ color: t.ink }}>
-            {danger ? `${low} · ` : ""}
-            {v}
-          </span>
-        </div>
-        <div
-          aria-hidden="true"
-          className="relative mt-0.5 h-2.5 overflow-hidden rounded-full border border-[var(--line)]/80 bg-[rgba(43,33,24,0.12)] shadow-[inset_0_1px_2px_rgba(43,33,24,0.25)]"
-        >
-          <div
-            className={`h-full rounded-full bg-gradient-to-r ${t.bar} shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-[width] duration-700 ease-out ${danger ? "animate-[vital-low_1.1s_ease-in-out_infinite]" : ""}`}
-            style={{ width: `${v}%` }}
-          />
-          {/* Notches every tenth, so a change reads at a glance. */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0"
-            style={{
-              backgroundImage:
-                "repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(246,238,219,0.55) calc(10% - 1px) 10%)",
-            }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
+import { Purse, Vital } from "./Vitals";
 
 function Toasts() {
   const toasts = useLife((s) => s.toasts);
+  // Below the wanted panel, when that is there.
+  const wanted = useCrime(
+    (s) =>
+      s.stars > 0 ||
+      !!s.hand ||
+      !!s.fight ||
+      s.downed ||
+      s.beaten > 0 ||
+      s.cells > 0,
+  );
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none absolute inset-x-0 top-24 z-10 flex flex-col items-center gap-1 sm:top-8 max-sm:top-[17rem] short:top-20"
+      className={`pointer-events-none absolute inset-x-0 z-10 flex flex-col items-center gap-1 ${wanted ? "top-[23rem] sm:top-44 sm:pl-[20.5rem] sm:pr-[13rem] short:top-36" : "top-24 sm:top-8 max-sm:top-[17rem] short:top-20"}`}
     >
       {toasts.map((t) => (
         <div
@@ -138,9 +65,10 @@ function Travel() {
     ...d,
     metres: Math.hypot(d.x - PLAYER.x, d.z - PLAYER.z),
   }));
+  const rides = canRide(life);
   const row = (d: (typeof stops)[number]) => {
     const here = d.metres < 15;
-    const foot = journey(d.metres, "foot");
+    const foot = journey(d.metres, "foot", rides);
     const litter = journey(d.metres, "litter");
     const late = hour + foot.hours >= LAST_HOUR;
     const minutes = Math.max(1, Math.round(foot.hours * 60));
@@ -161,10 +89,14 @@ function Travel() {
               type="button"
               className={`${chip} disabled:opacity-40`}
               disabled={late || life.carrying}
-              title="Walk there: it takes the time, and tires you"
+              title={
+                rides
+                  ? "Ride there: quicker, and it does not tire you"
+                  : "Walk there: it takes the time, and tires you"
+              }
               onClick={() => lifeActions.travel(d.id, "foot")}
             >
-              Walk
+              {rides ? "Ride" : "Walk"}
             </button>
             <button
               type="button"
@@ -208,7 +140,9 @@ function Travel() {
         <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
           {life.carrying
             ? "Hand the sack in first: it belongs to the guild."
-            : "On foot, the way tires you and makes you hungry as it would; bearers carry you for a fare, and you arrive rested."}
+            : rides
+              ? "On your horse the way is short and does not tire you; bearers carry you for a fare."
+              : "On foot, the way tires you and makes you hungry as it would; bearers carry you for a fare, and you arrive rested."}
         </p>
         <div className="mt-2 overflow-y-auto pr-1">
           <h3 className="mt-1 text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]">
@@ -219,6 +153,91 @@ function Travel() {
             THE CITY
           </h3>
           <ul>{inCity.map(row)}</ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The box under the bed: what is in it can't be taken from the purse. */
+function Strongbox() {
+  const open = useLife((s) => s.boxOpen);
+  const life = useLife((s) => s.life);
+  if (!open || !life) return null;
+  const move = (amount: number) =>
+    lifeActions.act({ type: "strongbox", amount });
+  const btn = `${chip} disabled:opacity-40 touch:min-h-11`;
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.25)] p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="box-title"
+        className={`${card} max-h-full w-full max-w-sm overflow-y-auto rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
+      >
+        <div className="flex items-baseline justify-between">
+          <h2
+            id="box-title"
+            className="font-[family-name:var(--display)] tracking-[0.18em]"
+          >
+            YOUR STRONGBOX
+          </h2>
+          <button
+            type="button"
+            className={chip}
+            onClick={() => lifeActions.showBox(false)}
+          >
+            Close
+          </button>
+        </div>
+        <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
+          Whatever happens to you in the street, this stays here.
+        </p>
+        <dl className="mt-3 grid grid-cols-2 gap-3 text-center">
+          <div className="rounded border border-[var(--line)] py-2">
+            <dt className="text-xs text-[var(--ink-soft)]">In your purse</dt>
+            <dd className="text-xl font-semibold tabular-nums">
+              {life.denarii} d
+            </dd>
+          </div>
+          <div className="rounded border border-[var(--line)] py-2">
+            <dt className="text-xs text-[var(--ink-soft)]">In the box</dt>
+            <dd className="text-xl font-semibold tabular-nums">{life.box} d</dd>
+          </div>
+        </dl>
+        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+          <button
+            type="button"
+            className={btn}
+            disabled={life.denarii < 10}
+            onClick={() => move(10)}
+          >
+            Put in 10
+          </button>
+          <button
+            type="button"
+            className={btn}
+            disabled={life.box < 10}
+            onClick={() => move(-10)}
+          >
+            Take out 10
+          </button>
+          <button
+            type="button"
+            className={btn}
+            disabled={life.denarii < 1}
+            onClick={() => move(life.denarii)}
+          >
+            Put in all
+          </button>
+          <button
+            type="button"
+            className={btn}
+            disabled={life.box < 1}
+            onClick={() => move(-life.box)}
+          >
+            Take out all
+          </button>
         </div>
       </div>
     </div>
@@ -314,6 +333,8 @@ function Summary() {
           <p className="mt-2 text-xs text-[#8e2f25]">
             Your week's rent is up: the room is let to someone else. Another
             week is {RENT_WEEK} denarii.
+            {life.box > 0 &&
+              ` Your strongbox, with ${life.box} denarii, is kept for you until you rent again.`}
           </p>
         )}
         <p className="mt-2 text-xs text-[var(--ink-soft)]">
@@ -338,6 +359,8 @@ export default function LifeHud() {
   const walking = useCity((s) => s.walking);
   const wheat = useCity((s) => s.economy.index.wheat);
   const trend = useCity((s) => s.economy.trend.wheat);
+  const guest = useLife((s) => s.username === null);
+  const health = useCrime((s) => s.health);
   if (!living || !walking || !life) return null;
   const loaf = loafPrice(wheat);
   return (
@@ -362,31 +385,21 @@ export default function LifeHud() {
               {life.room ? " · has a room" : " · no room"}
             </p>
           </div>
-          <span
-            className="flex shrink-0 items-center gap-1 rounded-full border border-[#a07a1c]/60 bg-[#f3e2b0] py-0.5 pl-0.5 pr-2 font-semibold tabular-nums text-[#5a4410]"
-            title="Denarii in your purse"
-          >
-            <span
-              aria-hidden="true"
-              className="flex size-5 items-center justify-center rounded-full bg-gradient-to-br from-[#e6bf55] to-[#a07a1c] text-[0.6rem] font-bold text-[#fff6dc]"
-            >
-              d
-            </span>
-            {life.denarii}
-          </span>
+          <Purse denarii={life.denarii} />
         </div>
-        <div className="mt-2.5 grid gap-1.5">
-          <Vital kind="fed" label="FED" low="Hungry" value={life.hunger} />
-          <Vital
-            kind="rested"
-            label="RESTED"
-            low="Exhausted"
-            value={life.energy}
-          />
+        <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5">
+          <div className="col-span-2">
+            <Vital kind="health" label="HEALTH" low="DYING" value={health} />
+          </div>
+          <Vital kind="fed" label="FED" low="HUNGRY" value={life.hunger} />
+          <Vital kind="rested" label="RESTED" low="TIRED" value={life.energy} />
         </div>
         <p className="mt-2 flex items-center justify-between short:hidden text-[0.65rem] text-[var(--ink-soft)]">
           <span>
-            {life.bread} {life.bread === 1 ? "loaf" : "loaves"} in your bag
+            {life.bread} {life.bread === 1 ? "loaf" : "loaves"}
+            {life.box > 0
+              ? ` · ${life.box} d in your strongbox`
+              : " in your bag"}
           </span>
           <span title="The price of a loaf at the bakeries today">
             Bread {loaf} d{" "}
@@ -403,19 +416,36 @@ export default function LifeHud() {
         <div className="mt-1.5 flex items-center gap-1.5">
           <p className="flex-1 text-[0.6rem] text-[var(--ink-soft)]">
             <span className="max-sm:hidden touch:hidden">
-              E act · F eat · T travel · M map
+              E act · F eat · B bag · T travel · M map
             </span>
           </p>
+          {guest && (
+            <button
+              type="button"
+              className={`${chip} border-[var(--terracotta)] py-0.5 text-[0.65rem] max-sm:!px-2 text-[var(--terracotta)]`}
+              title="Take a name and password, to carry on from any device"
+              onClick={() => lifeActions.showAccount("save")}
+            >
+              Save
+            </button>
+          )}
           <button
             type="button"
-            className={`${chip} py-0.5 text-[0.65rem]`}
+            className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
+            onClick={() => openPanel("bag")}
+          >
+            Bag
+          </button>
+          <button
+            type="button"
+            className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
             onClick={() => lifeActions.showTravel(true)}
           >
             Travel
           </button>
           <button
             type="button"
-            className={`${chip} py-0.5 text-[0.65rem]`}
+            className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
             onClick={() => city.openMap(true)}
           >
             Map
@@ -424,6 +454,7 @@ export default function LifeHud() {
       </section>
       <Toasts />
       <Travel />
+      <Strongbox />
       <Asleep />
       <Summary />
     </>

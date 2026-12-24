@@ -2,10 +2,14 @@
 
 import type { RefObject } from "react";
 import { useCity } from "../state/store";
+import Account from "./Account";
+import ArenaHud from "./ArenaHud";
 import Chat from "./Chat";
 import CityMap from "./CityMap";
+import DiceTable from "./DiceTable";
 import Discovery from "./Discovery";
 import EconomyPanel from "./EconomyPanel";
+import Guide from "./Guide";
 import HoverTip from "./HoverTip";
 import InfoPanel from "./InfoPanel";
 import Landing from "./Landing";
@@ -13,11 +17,14 @@ import LifeHud from "./LifeHud";
 import Minimap from "./Minimap";
 import NewLife from "./NewLife";
 import PersonCard from "./PersonCard";
+import PlayHud from "./PlayHud";
 import RotateHint from "./RotateHint";
+import SwimHud from "./SwimHud";
 import { card } from "./styles";
 import TimeControl from "./TimeControl";
 import TouchControls from "./TouchControls";
 import WalkHud from "./WalkHud";
+import WantedHud from "./WantedHud";
 
 type Props = {
   compassRef: RefObject<HTMLDivElement | null>;
@@ -67,9 +74,16 @@ export default function Overlay({ compassRef }: Props) {
       <LifeHud />
       <Minimap />
       <Discovery />
+      <Guide />
+      <ArenaHud />
+      <SwimHud />
+      <PlayHud />
+      <WantedHud />
       <Chat />
+      <DiceTable />
       <NewLife />
       <CityMap />
+      <Account />
 
       <footer
         className={`${card} pointer-events-none absolute bottom-4 left-4 rounded-md px-3 py-2 text-xs text-[var(--ink-soft)] sm:bottom-6 sm:left-6 ${sheet ? "max-sm:hidden" : ""} ${walking ? "hidden" : ""}`}

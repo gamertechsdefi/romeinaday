@@ -1,7 +1,7 @@
 /**
  * The connection to the game server, opened once and kept: Socket.IO
- * reconnects by itself after a drop. The account is a guest's, known by a
- * token the server issues and this browser keeps.
+ * reconnects by itself after a drop. The account, a guest's or one with a
+ * name, is known by a token the server issues and this browser keeps.
  */
 import { io, type Socket } from "socket.io-client";
 import type { ClientToServer, ServerToClient } from "./protocol";
@@ -57,5 +57,13 @@ export function keepToken(token: string) {
     window.localStorage.setItem(TOKEN_KEY, token);
   } catch {
     // Private browsing: a new guest next visit.
+  }
+}
+
+export function dropToken() {
+  try {
+    window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Nothing was kept.
   }
 }

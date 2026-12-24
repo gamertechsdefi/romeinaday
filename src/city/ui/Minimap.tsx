@@ -1,12 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { RING } from "../arena/ring";
+import { BATHS } from "../baths/plan";
+import { outsideCircus } from "../circus/place";
+import { GUARDS } from "../crime/chase";
+import { isThief } from "../crime/state";
 import { LANDMARKS } from "../data/landmarks";
-import { placeById } from "../life/places";
+import { lifePlaces, placeById } from "../life/places";
 import { getLife } from "../life/store";
-import { placeOf, remote, type Sample, useSeen } from "../net/presence";
+import {
+  farDots,
+  placeOf,
+  remote,
+  type Sample,
+  useSeen,
+} from "../net/presence";
+import { HORSE } from "../ride/horse";
+import { rails, tiedAt } from "../ride/tied";
 import { city, getCity, useCity } from "../state/store";
+import { START } from "../swim/place";
 import { PLAYER } from "../walk/player";
+import { AskXeus } from "./Guide";
 import { currentGoal, type Goal } from "./goal";
 import { drawCity, landmarkSpot, whereAt } from "./mapData";
 import { card } from "./styles";
@@ -95,6 +110,118 @@ export function drawHome(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.strokeStyle = "#f6eedb";
   ctx.lineWidth = 1.2;
   ctx.stroke();
+}
+
+/** A horseshoe: a stable, or (`own`) the player's horse where it waits. */
+export function drawHorse(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  own = false,
+) {
+  ctx.beginPath();
+  ctx.arc(x, y, 7, 0, Math.PI * 2);
+  ctx.fillStyle = own ? "#7a4526" : "#f6eedb";
+  ctx.fill();
+  ctx.strokeStyle = own ? "#f6eedb" : "#7a4526";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y - 0.4, 3.1, Math.PI * 0.72, Math.PI * 2.28);
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+/** Each sign as strokes, in a 24-unit square: an armourer's crossed blades,
+ * the watch's bars, waves for the race, and so on. */
+const SIGNS = {
+  shop: [
+    "#4a4038",
+    "M5 5L18.5 18.5M14 18.5L18.5 14M19 5L5.5 18.5M10 18.5L5.5 14",
+  ],
+  watch: ["#8e2f25", "M7 5V19M12 5V19M17 5V19"],
+  swim: ["#2f6470", "M4 9Q8 5 12 9T20 9M4 16Q8 12 12 16T20 16"],
+  chariot: ["#8a6712", "M9 15a4 4 0 1 0 0.01 0M5 6V12H14L20 9M9 15V23M5 19H13"],
+  ring: ["#8e2f25", "M12 4V16M8 13H16M12 16V20M5 7Q4 14 8 18M19 7Q20 14 16 18"],
+  baths: [
+    "#2f6470",
+    "M5 13H19Q19 19 12 19T5 13M8 10Q6.5 8 8 6T8 3M12 10Q10.5 8 12 6T12 3M16 10Q14.5 8 16 6T16 3",
+  ],
+  dice: ["#5a3d28", "M6 6H18V18H6ZM9.5 9.5V9.6M14.5 14.5V14.6M12 12V12.1"],
+  boats: ["#2f5470", "M4 13H20L17 18H7ZM12 13V4L18 11H12"],
+  fishing: [
+    "#2f6470",
+    "M4 12Q10 5 16 12Q10 19 4 12M16 12L20.5 8V16ZM8 11V11.1",
+  ],
+} as const;
+type Sign = keyof typeof SIGNS;
+const drawn = new Map<Sign, Path2D>();
+
+export function drawSign(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: Sign,
+) {
+  const [ink, d] = SIGNS[kind];
+  let path = drawn.get(kind);
+  if (!path) {
+    path = new Path2D(d);
+    drawn.set(kind, path);
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+  ctx.fillStyle = "#f6eedb";
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(x - 5.4, y - 5.4);
+  ctx.scale(0.45, 0.45);
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke(path);
+  ctx.restore();
+}
+
+type Marked = { x: number; z: number; kind: Sign; name: string };
+let marked: Marked[];
+/** Where the signs hang, by the kind of place. */
+const HANGS: Partial<Record<string, [Sign, string]>> = {
+  shop: ["shop", "Armourer"],
+  watch: ["watch", "The watch"],
+  tavern: ["dice", "Tavern: dice"],
+  boats: ["boats", "Skiffs and fishing"],
+  fishing: ["fishing", "Good fishing"],
+  fishmonger: ["fishing", "Fishmonger"],
+};
+export function signs() {
+  marked ??= [
+    { ...START, kind: "swim", name: "Swimming race" },
+    { ...outsideCircus(), kind: "chariot", name: "Drive a chariot" },
+    {
+      x: RING.school.x,
+      z: RING.school.z,
+      kind: "ring",
+      name: "Gladiators' school",
+    },
+    ...BATHS.map(
+      (b): Marked => ({ x: b.x, z: b.z, kind: "baths", name: b.name }),
+    ),
+    ...lifePlaces().flatMap((p): Marked[] => {
+      const sign = HANGS[p.kind];
+      return sign ? [{ x: p.x, z: p.z, kind: sign[0], name: sign[1] }] : [];
+    }),
+  ];
+  return marked;
+}
+
+let yards: ReturnType<typeof lifePlaces> | null = null;
+export function stables() {
+  yards ??= lifePlaces().filter((p) => p.kind === "stable");
+  return yards;
 }
 
 /** The player: an arrowhead pointing the way they face. */
@@ -229,6 +356,33 @@ export default function Minimap() {
         }
       }
 
+      for (const p of stables()) {
+        const [sx, sy] = project(p.x, p.z);
+        if (Math.hypot(sx - R, sy - R) < R - 9) drawHorse(ctx, sx, sy);
+      }
+      for (const p of rails()) {
+        const [sx, sy] = project(p.x, p.z);
+        if (Math.hypot(sx - R, sy - R) < R - 9 && tiedAt(p.id) > 0)
+          drawHorse(ctx, sx, sy);
+      }
+      for (const p of signs()) {
+        const [sx, sy] = project(p.x, p.z);
+        if (Math.hypot(sx - R, sy - R) < R - 9) drawSign(ctx, sx, sy, p.kind);
+      }
+      if (HORSE.has && !HORSE.riding) {
+        const [hx, hy] = clamp(...project(HORSE.x, HORSE.z), 9);
+        drawHorse(ctx, hx, hy, true);
+      }
+
+      // Those farther off, where they were in the last half minute.
+      ctx.fillStyle = "rgba(63, 107, 138, 0.55)";
+      for (const p of farDots()) {
+        const [sx, sy] = project(p.x, p.z);
+        if (Math.hypot(sx - R, sy - R) > R - 4) continue;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
       for (const id of seenRef.current) {
         const r = remote(id);
         const p = r && placeOf(r, sample);
@@ -237,10 +391,22 @@ export default function Minimap() {
         if (Math.hypot(sx - R, sy - R) > R - 4) continue;
         ctx.beginPath();
         ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = "#3f6b8a";
+        ctx.fillStyle = isThief(id) ? "#d9622f" : "#3f6b8a";
         ctx.fill();
         ctx.strokeStyle = "#f6eedb";
         ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      // The watch: red, and ringed when they have the player in sight.
+      for (const g of GUARDS) {
+        if (!g.on) continue;
+        const [sx, sy] = clamp(...project(g.x, g.z), 6);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#a3271b";
+        ctx.fill();
+        ctx.strokeStyle = g.sees ? "#ffd9a0" : "#2b2118";
+        ctx.lineWidth = 1.4;
         ctx.stroke();
       }
 
@@ -309,6 +475,7 @@ export default function Minimap() {
             style={{ width: size, height: size }}
           />
         </button>
+        <AskXeus className="absolute -bottom-2 -right-1.5" />
         <div className="pointer-events-auto absolute -bottom-1 -left-1 flex flex-col gap-1 max-sm:hidden short:hidden">
           <button
             type="button"

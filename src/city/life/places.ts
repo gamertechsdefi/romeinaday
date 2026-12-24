@@ -6,12 +6,17 @@
  * the households the Emporium's baker sends bread to. All found from the
  * city's own data, the same on every visit.
  */
+import { landings, quayEdge } from "../boat/place";
+import { ROADS } from "../data/city";
+import { FOOTPRINTS, footprintDistance } from "../data/footprints";
+import { WATER_LEVEL } from "../data/layout";
 import {
   type Building,
   generateDistricts,
 } from "../districts/generateDistricts";
 import { allAgents } from "../people/agents";
 import { QUAY, QUAY_INNER, QUAY_OUTER } from "../people/quay";
+import { groundAt } from "../world/heightfield";
 import type { PlaceKind } from "./model";
 
 export type Place = {
@@ -60,7 +65,7 @@ function blocked(
   x: number,
   z: number,
   r: number,
-  own: Building,
+  own: Building | null,
 ) {
   for (const b of buildings) {
     if (b === own || Math.abs(b.x - x) > 60 || Math.abs(b.z - z) > 60) continue;
@@ -137,6 +142,99 @@ function doorNear(
     if (best) {
       skip.add(b);
       return best;
+    }
+  }
+  return null;
+}
+
+/** Where the stables are wanted: by what draws people. */
+const STABLES: [id: string, name: string, x: number, z: number][] = (() => {
+  const by = (id: string, dx: number, dz: number): [number, number] => {
+    const f = FOOTPRINTS.find((p) => p.id === id);
+    return [(f?.x ?? 0) + dx, (f?.z ?? 0) + dz];
+  };
+  const [ex, ez] = along(-60, QUAY_OUTER + 30);
+  return [
+    ["colosseum", "The stable by the Colosseum", 469, 240],
+    ["circus", "The stable by the Circus Maximus", -40, 815],
+    ["campus", "The stable on the Campus Martius", ...by("pantheon", -60, 90)],
+    ["emporium", "The stable by the Emporium", ex, ez],
+    [
+      "baths",
+      "The stable by the Baths of Caracalla",
+      ...by("caracalla", -40, -190),
+    ],
+  ];
+})();
+
+/** How far (x, z) is from the edge of the nearest road, metres. */
+function fromRoads(x: number, z: number) {
+  let best = Number.POSITIVE_INFINITY;
+  for (const r of ROADS)
+    for (let i = 1; i < r.points.length; i++) {
+      const [ax, az] = r.points[i - 1];
+      const [bx, bz] = r.points[i];
+      const l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
+      const t = Math.min(
+        1,
+        Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2),
+      );
+      const d = Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z);
+      best = Math.min(best, d - r.width / 2);
+    }
+  return best;
+}
+
+/** A level yard clear of houses, monuments and roads, as near (x, z) as can be. */
+function yardNear(
+  buildings: Building[],
+  x: number,
+  z: number,
+  /** Its half width, how level, how far its front is, and what to keep off. */
+  size = 4.2,
+  flat = 0.7,
+  front = 2.6,
+  keep: readonly { x: number; z: number }[] = [],
+  apart = 9,
+  far = 260,
+) {
+  const open = (px: number, pz: number, r: number) =>
+    !blocked(buildings, px, pz, r, null) &&
+    FOOTPRINTS.every((f) => footprintDistance(f, px, pz) > r);
+  for (let r = 0; r < far; r += 4) {
+    const n = Math.max(1, Math.round((r * Math.PI * 2) / 6));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const px = x + Math.sin(a) * r;
+      const pz = z + Math.cos(a) * r;
+      if (!open(px, pz, size) || fromRoads(px, pz) < size + 0.8) continue;
+      if (keep.some((k) => Math.hypot(k.x - px, k.z - pz) < size + apart))
+        continue;
+      const y = groundAt(px, pz);
+      if (y < WATER_LEVEL + 1) continue;
+      const level = [
+        [size - 0.2, 0],
+        [0.2 - size, 0],
+        [0, size - 0.2],
+        [0, 0.2 - size],
+      ].every(([dx, dz]) => Math.abs(groundAt(px + dx, pz + dz) - y) < flat);
+      if (!level) continue;
+      // Its front on the most open side: horses need room to come out.
+      for (const out of [size + 7.8, size + 3.8, size + 1.8])
+        for (let i = 0; i < 16; i++) {
+          const yaw = (i / 16) * Math.PI * 2;
+          const dx = Math.sin(yaw);
+          const dz = Math.cos(yaw);
+          let clear = true;
+          for (let d = size; d <= out && clear; d += 2)
+            clear = open(px + dx * d, pz + dz * d, 2);
+          if (clear)
+            return {
+              x: px + dx * front,
+              z: pz + dz * front,
+              yaw: yaw + Math.PI,
+            };
+        }
     }
   }
   return null;
@@ -238,6 +336,128 @@ export function lifePlaces(): Place[] {
     });
   }
 
+  // Stables with horses to let.
+  for (const [id, name, x, z] of STABLES) {
+    const yard = yardNear(buildings, x, z);
+    if (yard)
+      places.push({
+        id: `stable:${id}`,
+        kind: "stable",
+        name,
+        ...yard,
+        radius: 3.2,
+      });
+  }
+
+  /** A door not on a ledge: level ground for a few steps before it. */
+  const levelDoor = (x0: number, z0: number) => {
+    let door: ReturnType<typeof doorNear> = null;
+    for (let k = 0; k < 24 && !door; k++) {
+      const x = x0 + Math.sin(k * 2.4) * k * 9;
+      const z = z0 + Math.cos(k * 2.4) * k * 9;
+      const at = doorNear(buildings, x, z, x, z - 60, used);
+      if (!at) continue;
+      const [dx, dz, yaw] = at;
+      const y = groundAt(dx, dz);
+      const level = [3, 6, 9].every(
+        (d) =>
+          Math.abs(
+            groundAt(dx - Math.sin(yaw) * d, dz - Math.cos(yaw) * d) - y,
+          ) <
+          0.35 + d * 0.09,
+      );
+      if (level) door = at;
+    }
+    return door;
+  };
+
+  // Armourers, who sell weapons and what helps against them.
+  for (const [id, name, x0, z0] of [
+    ["colosseum", "The armourer by the Colosseum", 455, 250],
+    ["emporium", "The armourer by the Emporium", ...along(60, QUAY_OUTER + 40)],
+    ["circus", "The armourer by the Circus Maximus", -60, 800],
+  ] as [string, string, number, number][]) {
+    const door = levelDoor(x0, z0);
+    if (door)
+      places.push({
+        id: `shop:${id}`,
+        kind: "shop",
+        name,
+        x: door[0],
+        z: door[1],
+        yaw: door[2],
+        radius: 2.6,
+      });
+  }
+
+  // The watch's station, with its cells, in a yard of its own (station.ts).
+  const keep = places.filter((p) => p.kind === "stable" || p.kind === "shop");
+  const yard = [0.35, 0.7, 1.1]
+    .map((flat) => yardNear(buildings, 500, 330, 7, flat, 7.4, keep))
+    .find(Boolean);
+  if (yard)
+    places.push({
+      id: "watch",
+      kind: "watch",
+      name: "The station of the watch",
+      ...yard,
+      radius: 2.6,
+    });
+
+  // Taverns, with a table for dice.
+  for (const [id, name, x0, z0] of [
+    ["emporium", "The Stork, a tavern", ...along(95, QUAY_OUTER + 45)],
+    ["colosseum", "The Seven Sages, a tavern", 420, 130],
+    ["campus", "The Phoenix, a tavern", -640, -420],
+  ] as [string, string, number, number][]) {
+    const door = levelDoor(x0, z0);
+    if (door && (!yard || Math.hypot(door[0] - yard.x, door[1] - yard.z) > 18))
+      places.push({
+        id: `tavern:${id}`,
+        kind: "tavern",
+        name,
+        x: door[0],
+        z: door[1],
+        yaw: door[2],
+        radius: 2.8,
+      });
+  }
+
+  // The river: skiffs at the landings, and good water off the quay.
+  for (const l of landings())
+    places.push({
+      id: `boats:${l.id}`,
+      kind: "boats",
+      name: l.name,
+      x: l.x - Math.sin(l.yaw) * 1.1,
+      z: l.z - Math.cos(l.yaw) * 1.1,
+      yaw: l.yaw,
+      radius: 3.2,
+    });
+  for (const [k, at] of [9 / 16, 11 / 16, 13 / 16].entries()) {
+    const e = quayEdge(at);
+    places.push({
+      id: `fishing:${k}`,
+      kind: "fishing",
+      name: "Good water for fishing",
+      x: e.x - Math.sin(e.yaw) * 1,
+      z: e.z - Math.cos(e.yaw) * 1,
+      yaw: e.yaw,
+      radius: 3,
+    });
+  }
+  const [fx, fz] = along(24, QUAY_INNER + 6);
+  const [gx, gz] = along(24, QUAY_INNER + 9);
+  places.push({
+    id: "fishmonger",
+    kind: "fishmonger",
+    name: "The fishmonger on the quay",
+    x: fx,
+    z: fz,
+    yaw: faceTo(fx, fz, gx, gz),
+    radius: 2.6,
+  });
+
   // A bakery at the head of every queue for the dole bread.
   agents.forEach((a, i) => {
     if (a.role !== "recipient" || a.rank !== 0) return;
@@ -256,6 +476,50 @@ export function lifePlaces(): Place[] {
       radius: 2.4,
     });
   });
+
+  // Rails with horses tied up: along the roads, and by what draws people.
+  const spots: [number, number][] = [];
+  for (const p of places)
+    if (p.kind !== "bakery" || p.id === BAKEHOUSE) spots.push([p.x, p.z]);
+  for (const f of FOOTPRINTS)
+    for (const side of [-1, 1])
+      spots.push([f.x + Math.sin(f.rot) * side * 90, f.z + side * 90]);
+  for (const road of ROADS)
+    for (let i = 1; i < road.points.length; i++) {
+      const [ax, az] = road.points[i - 1];
+      const [bx, bz] = road.points[i];
+      const l = Math.hypot(bx - ax, bz - az);
+      for (let d = 60; d < l; d += 130) {
+        const side = Math.round(d / 130) % 2 ? 1 : -1;
+        const off = side * (road.width / 2 + 5);
+        spots.push([
+          ax + ((bx - ax) * d - (bz - az) * off) / l,
+          az + ((bz - az) * d + (bx - ax) * off) / l,
+        ]);
+      }
+    }
+  const taken: { x: number; z: number }[] = [...places];
+  const tied: { x: number; z: number }[] = [];
+  let n = 0;
+  for (const [x, z] of spots) {
+    if (Math.hypot(x, z) > 2400) continue;
+    if (tied.some((t) => Math.hypot(t.x - x, t.z - z) < 60)) continue;
+    const by = buildings.filter(
+      (b) => Math.abs(b.x - x) < 130 && Math.abs(b.z - z) < 130,
+    );
+    const spot = yardNear(by, x, z, 2.6, 0.5, 2.4, taken, 4, 45);
+    if (!spot) continue;
+    if (tied.some((t) => Math.hypot(t.x - spot.x, t.z - spot.z) < 45)) continue;
+    taken.push(spot);
+    tied.push(spot);
+    places.push({
+      id: `rail:${n++}`,
+      kind: "rail",
+      name: "Horses tied up",
+      ...spot,
+      radius: 2.4,
+    });
+  }
 
   cache = { agents: agents.length, places };
   return places;

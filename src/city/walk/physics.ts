@@ -14,11 +14,11 @@
  * within reach are turned into colliders, a few each frame, and taken out
  * again once left behind.
  */
-import RAPIER, {
-  type Collider,
-  type KinematicCharacterController,
-  type World,
-} from "@dimforge/rapier3d-compat";
+import type {
+  Collider,
+  KinematicCharacterController,
+  World,
+} from "@dimforge/rapier3d";
 import {
   Box3,
   type BufferGeometry,
@@ -28,11 +28,13 @@ import {
   type Object3D,
   Sphere,
 } from "three";
+import { AFLOAT, FLOATS_AT } from "../swim/place";
 import { groundAt } from "../world/heightfield";
 import { isSolid } from "./solid";
 
-/** The player's capsule: 1.7 m tall, 0.6 m across. */
+/** The player's capsule: 1.7 m tall, 0.6 m across; broader on a horse. */
 export const RADIUS = 0.3;
+const RIDING_RADIUS = 0.45;
 const HALF_HEIGHT = 0.55;
 /** From the feet to the capsule's centre. */
 const CENTRE = HALF_HEIGHT + RADIUS;
@@ -47,8 +49,10 @@ const STEP_HEIGHT = 0.45;
 const SNAP = 0.5;
 /** How long a step's height is held while crossing onto it. */
 const STEP_HOLD = 0.3;
-/** The river is waded to about knee deep, no further. */
+/** With a horse, or hands full, the river is waded to about knee deep. */
 const DEEPEST_WADE = -0.6;
+/** Standing again once the feet have the bottom this near the surface. */
+const STANDS = AFLOAT + 0.12;
 
 /** Collision cells, and the larger regions they are read in by. */
 const CELL = 128;
@@ -64,9 +68,15 @@ type Cell = { tris: number[]; collider: Collider | null };
 const key = (i: number, j: number) => `${i},${j}`;
 
 let ready: Promise<void> | null = null;
-/** Load Rapier's WebAssembly once. */
+let RAPIER: typeof import("@dimforge/rapier3d");
+/**
+ * Load Rapier once. It is over a megabyte, so it is a file of its own, which
+ * the browser keeps, and comes in after the page.
+ */
 export function loadPhysics() {
-  ready ??= RAPIER.init();
+  ready ??= import("@dimforge/rapier3d").then((m) => {
+    RAPIER = m;
+  });
   return ready;
 }
 
@@ -76,6 +86,8 @@ export type Intent = {
   vx: number;
   vz: number;
   jump: boolean;
+  /** Nothing keeps them out of deep water. */
+  swim?: boolean;
 };
 
 export type Walk = ReturnType<typeof createWalk>;
@@ -207,6 +219,10 @@ export function createWalk(
     ),
   );
 
+  let radius = RADIUS;
+  /** Boxes that stop a body but not the camera. */
+  const blocks = new Set<number>();
+
   /** Where the player's feet are, and how they are moving. */
   const state = {
     x,
@@ -216,6 +232,8 @@ export function createWalk(
     grounded: true,
     /** Horizontal speed actually achieved, metres per second. */
     speed: 0,
+    /** Out of their depth: the water has their weight. */
+    swimming: false,
     /** Seconds left holding the height of a step just climbed. */
     stepHold: 0,
   };
@@ -242,7 +260,7 @@ export function createWalk(
       const up = controller.computedMovement().y;
       if (up < 0.05) return null;
       at(start.x, start.y + up, start.z);
-      const reach = RADIUS + 0.12;
+      const reach = radius + 0.12;
       controller.computeColliderMovement(player, {
         x: ux * reach,
         y: 0,
@@ -269,11 +287,81 @@ export function createWalk(
   return {
     state,
 
+    /** Something solid that is not in the city's own triangles: a box, turned
+     * by `yaw`, standing on `y`. The camera sees past it, unless it is a
+     * `wall` of a room. */
+    block(
+      at: { x: number; y: number; z: number; yaw: number },
+      size: { w: number; h: number; d: number },
+      wall = false,
+    ) {
+      const box = world.createCollider(
+        RAPIER.ColliderDesc.cuboid(size.w / 2, size.h / 2, size.d / 2)
+          .setTranslation(at.x, at.y + size.h / 2, at.z)
+          .setRotation({
+            x: 0,
+            y: Math.sin(at.yaw / 2),
+            z: 0,
+            w: Math.cos(at.yaw / 2),
+          }),
+      );
+      if (!wall) blocks.add(box.handle);
+    },
+
+    /** Carried along by something else: a chariot, a boat. */
+    carry(x: number, y: number, z: number, speed: number) {
+      stream(x, z, 2);
+      world.step();
+      Object.assign(state, { x, y, z, speed, vy: 0, stepHold: 0 });
+      state.grounded = true;
+      state.swimming = false;
+      player.setTranslation({ x, y: y + CENTRE + OFFSET, z });
+    },
+
+    /** On a horse, or off it again: as tall as before, but broader. */
+    mounted(on: boolean) {
+      radius = on ? RIDING_RADIUS : RADIUS;
+      player.setRadius(radius);
+      player.setHalfHeight(CENTRE - radius);
+    },
+
     /** Move the player for one frame of `dt` seconds. */
     move(intent: Intent, dt: number) {
       stream(state.x, state.z, 2);
       // Colliders added or moved are only found by queries after a step.
       world.step();
+
+      if (state.swimming) {
+        // Held up to the neck, with a bob after a plunge.
+        const pull = (FLOATS_AT - state.y) * 22 - state.vy * 6.5;
+        state.vy += pull * dt;
+        controller.disableSnapToGround();
+        controller.computeColliderMovement(player, {
+          x: intent.vx * dt,
+          y: state.vy * dt,
+          z: intent.vz * dt,
+        });
+        const by = controller.computedMovement();
+        const aground = controller.computedGrounded();
+        controller.enableSnapToGround(SNAP);
+        state.speed = dt > 0 ? Math.hypot(by.x, by.z) / dt : 0;
+        state.x += by.x;
+        state.y += by.y;
+        state.z += by.z;
+        const bed = groundAt(state.x, state.z);
+        if (state.y < bed - 1) state.y = bed + 0.05;
+        state.grounded = aground;
+        if (aground && state.y > STANDS) {
+          state.swimming = false;
+          state.vy = 0;
+        }
+        player.setTranslation({
+          x: state.x,
+          y: state.y + CENTRE + OFFSET,
+          z: state.z,
+        });
+        return;
+      }
 
       if (state.grounded && intent.jump) {
         state.vy = JUMP_SPEED;
@@ -324,8 +412,13 @@ export function createWalk(
       let nx = state.x + m.x;
       let nz = state.z + m.z;
       let ny = state.y + m.y;
-      // No swimming the Tiber: stop at the water's edge.
-      if (ny < DEEPEST_WADE && ny < state.y + 0.01) {
+      if (ny < AFLOAT && (intent.swim || !wasGrounded)) {
+        state.swimming = true;
+        // The water takes most of a fall.
+        state.vy *= 0.45;
+        state.stepHold = 0;
+      } else if (ny < DEEPEST_WADE && !intent.swim && ny < state.y + 0.01) {
+        // No further than the water's edge.
         nx = state.x;
         nz = state.z;
         ny = Math.max(ny, state.y);
@@ -347,7 +440,7 @@ export function createWalk(
     /**
      * How far a ray from (ox, oy, oz) along the unit direction (dx, dy, dz)
      * travels before it meets something solid, up to `max`. For keeping the
-     * camera out of walls.
+     * camera out of walls (`pastBlocks`: but not of open stalls).
      */
     clearance(
       ox: number,
@@ -357,10 +450,20 @@ export function createWalk(
       dy: number,
       dz: number,
       max: number,
+      pastBlocks = false,
     ) {
       ray.origin = { x: ox, y: oy, z: oz };
       ray.dir = { x: dx, y: dy, z: dz };
-      const hit = world.castRay(ray, max, true, undefined, undefined, player);
+      const hit = world.castRay(
+        ray,
+        max,
+        true,
+        undefined,
+        undefined,
+        player,
+        undefined,
+        pastBlocks ? (c) => !blocks.has(c.handle) : undefined,
+      );
       return hit ? hit.timeOfImpact : max;
     },
 
@@ -394,7 +497,9 @@ export function createWalk(
       ray.origin = { x, y: top, z };
       ray.dir = { x: 0, y: -1, z: 0 };
       const hit = world.castRay(ray, 600, true, undefined, undefined, player);
-      const feet = hit ? top - hit.timeOfImpact : groundAt(x, z);
+      let feet = hit ? top - hit.timeOfImpact : groundAt(x, z);
+      state.swimming = feet < FLOATS_AT;
+      if (state.swimming) feet = FLOATS_AT;
       state.x = x;
       state.y = feet;
       state.z = z;

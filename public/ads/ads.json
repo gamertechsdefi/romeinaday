@@ -1,4 +1,10 @@
 {
   "contact": "",
-  "slots": {}
+  "slots": {
+    "hall-screen": {
+      "image": "/ads/hall-screen.webp",
+      "sponsor": "Blockfest Africa",
+      "alt": "Blockfest Africa, Day 2: a full auditorium before the stage"
+    }
+  }
 }

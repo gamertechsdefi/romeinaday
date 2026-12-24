@@ -22,8 +22,13 @@ import {
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SKIN_TONES } from "../people/agents";
 
-export const CITIZEN_URL = "/models/citizen.glb";
-export const CITIZEN_FEMALE_URL = "/models/citizen-female.glb";
+/** Bundled, so each has its contents in its name and browsers can keep it. */
+export const CITIZEN_URL = new URL("./models/citizen.glb", import.meta.url)
+  .href;
+export const CITIZEN_FEMALE_URL = new URL(
+  "./models/citizen-female.glb",
+  import.meta.url,
+).href;
 
 export type Sex = "male" | "female";
 
