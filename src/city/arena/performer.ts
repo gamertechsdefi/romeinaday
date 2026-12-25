@@ -16,7 +16,7 @@ import {
   Vector3,
 } from "three";
 import { cullable, dress, JOG_CLIP, type Kit, WALK_CLIP } from "../walk/body";
-import { carry } from "../walk/Citizen";
+import { carry } from "../walk/carry";
 
 export { aim } from "../walk/aim";
 

@@ -17,6 +17,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { makeHorses } from "../circus/horses";
+import { HORSE_BODY, stands } from "../walk/contact";
+import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
 
 /** The player's, ten others', five of the watch's, four riders', three
@@ -191,6 +193,8 @@ function make() {
         horses.coat(i, coat);
       }
       const v = Math.max(0, p.speed);
+      if (Math.hypot(p.x - PLAYER.x, p.z - PLAYER.z) < 10)
+        stands(key, p.x, p.y, p.z, { ...HORSE_BODY, yaw: p.yaw });
       s.phase += (v * dt) / (1.5 + 0.47 * v);
       // Along the slope it stands on; level on steps and bridges.
       const sx = Math.sin(p.yaw) * 0.6;

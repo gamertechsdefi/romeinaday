@@ -37,6 +37,20 @@ import {
   withFish,
   worth,
 } from "../fish/rules";
+import {
+  dusty,
+  ease,
+  FIRST_HOME,
+  furnish,
+  type Home,
+  improve,
+  owns,
+  ROOMS,
+  readHome,
+  swept,
+  THING,
+  type ThingId,
+} from "../homes/rules";
 import { PRIZES } from "../swim/race";
 
 export const LIFE_VERSION = 1;
@@ -48,6 +62,8 @@ export type Character = {
   sex: Sex;
   /** 0..5, light to dark (people/agents.ts SKIN_TONES). */
   skin: number;
+  /** One of walk/faces.ts; the first, in lives begun before there were more. */
+  face?: number;
   hair: string;
   hairColor: string;
   origin: string;
@@ -89,6 +105,10 @@ export type Life = {
   /** A basket of loaves on the head, for a customer of the bakery. */
   basket: Basket | null;
   trade: Trade | null;
+  /** Their own home on New Street: the room, what is in it, the dust. */
+  home: Home;
+  /** How well last night there set them up, 0..1: they tire more slowly. */
+  eased: number;
   /** A rented room, paid up to (not including) this day. */
   room: { id: string; until: number } | null;
   /** A horse hired from a stable, until nightfall. */
@@ -138,6 +158,8 @@ export type DayTally = {
   wins: number;
   /** Which of the baths' waters they have been in (baths/plan.ts BIT). */
   washed: number;
+  /** Where they have prayed: 1 the church, 2 the mosque. */
+  prayed: number;
 };
 
 const NEW_DAY: DayTally = {
@@ -151,6 +173,7 @@ const NEW_DAY: DayTally = {
   palms: 0,
   wins: 0,
   washed: 0,
+  prayed: 0,
 };
 
 /* ------------------------------------------------------------ the rules */
@@ -187,6 +210,14 @@ const TIRE_PER_HOUR = 3.5;
 const TIRE_PER_SACK = 1.2;
 /** Below this, too weak to run. */
 export const FAINT = 15;
+/** At a brazier food goes this much further; a couch rests the diner. */
+const HOT_MEAL = 4 / 3;
+const COUCH_RESTS = 6;
+/** The best of homes takes this much off the next day's tiredness. */
+const EASED_MOST = 0.35;
+const SWEEP_TIRES = 0.4;
+/** The day's first prayer in each house of prayer. */
+const PRAYER_RESTS = 8;
 const LEDGER_KEEP = 80;
 
 /** The price of a loaf at the day's wheat price (1 = the Edict's). */
@@ -194,6 +225,8 @@ export function loafPrice(wheatIndex: number) {
   return Math.max(2, Math.round(6 * wheatIndex));
 }
 
+/** The place, by id, that is each player's own home. */
+export const HOME_ID = "home";
 /** Where the player stands, as the rules care: what kind of place. */
 export type PlaceKind =
   | "barges"
@@ -212,7 +245,12 @@ export type PlaceKind =
   | "fishing"
   | "fishmonger"
   | "tavern"
-  | "home";
+  /** The door of their own house: only to find the way there. */
+  | "house"
+  /** In bed's reach: in their own house, or at a rented room's door. */
+  | "home"
+  | "church"
+  | "mosque";
 
 export type Context = {
   day: number;
@@ -256,6 +294,12 @@ export type Action =
   | { type: "wield"; item: WeaponId | null }
   | { type: "bandage" }
   | { type: "sleep" }
+  /** At their own table. */
+  | { type: "dine" }
+  | { type: "sweep"; patch: number }
+  | { type: "furnish"; thing: ThingId }
+  | { type: "improve" }
+  | { type: "worship" }
   | { type: "travel"; mode: TravelMode };
 
 /** Across the city: on foot, or carried in a hired litter. */
@@ -570,6 +614,79 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
         events: [{ text: "You eat a loaf" }],
       };
     }
+    case "dine": {
+      if (ctx.placeId !== HOME_ID) return fail("Your table is at home");
+      if (life.bread < 1) return fail("There is no bread in the house");
+      if (life.hunger > 90) return fail("You are not hungry");
+      const hot = owns(life.home, "brazier");
+      const couch = owns(life.home, "table");
+      return {
+        ok: true,
+        life: {
+          ...life,
+          bread: life.bread - 1,
+          hunger: clamp(life.hunger + LOAF_FOOD * (hot ? HOT_MEAL : 1)),
+          energy: clamp(life.energy + (couch ? COUCH_RESTS : 0)),
+        },
+        events: [
+          {
+            text: hot
+              ? "Bread and a hot stew at your own table"
+              : "Bread, olives and cheese at your own table",
+          },
+        ],
+      };
+    }
+    case "sweep": {
+      if (ctx.placeId !== HOME_ID) return fail("Sweep your own floor");
+      const home = swept(life.home, action.patch);
+      if (!home) return fail("It is clean there");
+      return {
+        ok: true,
+        life: { ...life, home, energy: clamp(life.energy - SWEEP_TIRES) },
+        events: home.dust ? [] : [{ text: "The whole floor is clean" }],
+      };
+    }
+    case "furnish":
+    case "improve": {
+      if (ctx.placeId !== HOME_ID) return fail("See to that at home");
+      const deal =
+        action.type === "furnish"
+          ? furnish(life.home, life.denarii, action.thing)
+          : improve(life.home, life.denarii);
+      if (!deal.ok) return deal;
+      const name =
+        action.type === "furnish"
+          ? THING[action.thing].name
+          : ROOMS[deal.home.level].name;
+      return {
+        ok: true,
+        life: {
+          ...pay(life, ctx, -deal.cost, `${name}, for the house`),
+          home: deal.home,
+        },
+        events: [{ text: `${name}: yours`, amount: -deal.cost }],
+      };
+    }
+    case "worship": {
+      if (ctx.place !== "church" && ctx.place !== "mosque")
+        return fail("Go to the church or the mosque on New Street");
+      const bit = ctx.place === "church" ? 1 : 2;
+      const first = !(life.today.prayed & bit);
+      return {
+        ok: true,
+        life: {
+          ...life,
+          energy: clamp(life.energy + (first ? PRAYER_RESTS : 0)),
+          today: { ...life.today, prayed: life.today.prayed | bit },
+        },
+        events: [
+          {
+            text: first ? "You rise lighter than you knelt" : "You have prayed",
+          },
+        ],
+      };
+    }
     case "rentRoom": {
       if (ctx.place !== "insula" || !ctx.placeId)
         return fail("Rooms are let at the insula's door");
@@ -799,11 +916,20 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
     }
     case "sleep": {
       if (ctx.place !== "home") return fail("You sleep in your own room");
-      if (ctx.hour < BEDTIME) return fail("Too early to sleep");
+      // In one's own bed one can lie down at any hour.
+      const own = ctx.placeId === HOME_ID;
+      if (!own && ctx.hour < BEDTIME) return fail("Too early to sleep");
       return {
         ok: true,
         life,
-        events: [{ text: "You climb the stairs to your room", endDay: true }],
+        events: [
+          {
+            text: own
+              ? "You lie down at home"
+              : "You climb the stairs to your room",
+            endDay: true,
+          },
+        ],
       };
     }
   }
@@ -941,14 +1067,16 @@ export function tick(
   hours: number,
   hour: number,
   asleep = false,
+  /** In their own bed, not a rented one. */
+  own = false,
 ): Life {
+  const rest = REST_PER_HOUR * (own && owns(life.home, "bed") ? 2 : 1);
+  const tires = TIRE_PER_HOUR * (1 - EASED_MOST * life.eased);
   return {
     ...life,
     hour,
     hunger: clamp(life.hunger - HUNGER_PER_HOUR * hours * (asleep ? 0.5 : 1)),
-    energy: clamp(
-      life.energy + (asleep ? REST_PER_HOUR : -TIRE_PER_HOUR) * hours,
-    ),
+    energy: clamp(life.energy + (asleep ? rest : -tires) * hours),
   };
 }
 
@@ -968,7 +1096,13 @@ export type DaySummary = {
  */
 export function endDay(
   life: Life,
-  ctx: { day: number; firstHour: number; home: boolean },
+  ctx: {
+    day: number;
+    firstHour: number;
+    /** Slept under a roof; and under their own. */
+    home: boolean;
+    own?: boolean;
+  },
 ): { life: Life; summary: DaySummary } {
   const next = ctx.day + 1;
   const roomLost = !!life.room && life.room.until <= next;
@@ -989,6 +1123,9 @@ export function endDay(
       basket: null,
       energy: ctx.home ? 100 : 60,
       hunger: clamp(life.hunger - 10),
+      eased: ctx.own ? ease(life.home) : 0,
+      home: dusty(life.home, next),
+      bread: life.bread + (owns(life.home, "mill") ? 1 : 0),
       room: roomLost ? null : life.room,
       // The groom fetches it in the evening.
       horse: false,
@@ -1023,6 +1160,8 @@ export function newLife(
     carrying: false,
     basket: null,
     trade: null,
+    home: FIRST_HOME,
+    eased: 0,
     room: null,
     horse: false,
     horseStolen: false,
@@ -1079,6 +1218,9 @@ export function readLife(raw: unknown): Life | null {
   return {
     ...l,
     basket: l.basket ?? null,
+    // And before everyone had a home of their own.
+    home: readHome(l.home),
+    eased: l.eased ?? 0,
     horse: l.horse ?? false,
     horseStolen: l.horseStolen ?? false,
     boat: l.boat ?? false,

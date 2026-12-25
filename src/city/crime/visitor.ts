@@ -2,8 +2,8 @@
  * A visitor's body, purse and bag, which have no life on the server: the
  * same rules as a life's, kept on this device until the visit ends.
  */
+import { homeStart } from "../homes/plan";
 import { HORSE } from "../ride/horse";
-import { SPAWN } from "../walk/player";
 import { requestWarp } from "../walk/warp";
 import {
   BANDAGE_HEALS,
@@ -57,7 +57,7 @@ function dies(by: string) {
   show({ health: 0, purse: 0, kit: EMPTY });
   later(DOWN_S, () => {
     show({ health: HEALTH });
-    requestWarp({ x: SPAWN.x, z: SPAWN.z, yaw: Math.PI });
+    requestWarp(homeStart());
   });
 }
 

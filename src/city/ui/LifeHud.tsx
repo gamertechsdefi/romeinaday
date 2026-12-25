@@ -269,8 +269,8 @@ function Asleep() {
           ASLEEP
         </h2>
         <p className="mt-2 italic text-[var(--ink-soft)]">
-          Up under the roof, resting. The night comes for the whole city at
-          once: dawn in about {minutes} {minutes === 1 ? "minute" : "minutes"}.
+          You are resting. The night comes for the whole city at once: dawn in
+          about {minutes} {minutes === 1 ? "minute" : "minutes"}.
         </p>
         <button
           type="button"
@@ -306,8 +306,8 @@ function Summary() {
         </h2>
         <p className="mt-2 italic text-[var(--ink-soft)]">
           {summary.home
-            ? "You sleep in your own room, up under the roof."
-            : "With no room, you sleep under a portico, and wake stiff and cold."}
+            ? "You sleep in your own bed."
+            : "You were not in bed: you sleep where you are, and wake stiff and cold."}
         </p>
         <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
           {(t.sacks > 0 || t.deliveries === 0) && (
@@ -382,7 +382,7 @@ export default function LifeHud() {
             </h2>
             <p className="truncate text-[0.65rem] italic text-[var(--ink-soft)]">
               {life.trade ? TRADES[life.trade] : "Newly arrived"}
-              {life.room ? " · has a room" : " · no room"}
+              {life.room ? " · has a second room" : ""}
             </p>
           </div>
           <Purse denarii={life.denarii} />

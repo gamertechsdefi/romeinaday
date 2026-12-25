@@ -118,7 +118,7 @@ export default function Commentator({ inside }: { inside: boolean }) {
     };
 
     const t = window.setInterval(() => {
-      const venue = venueIn(PLAYER.x, PLAYER.z);
+      const venue = PLAYER.aloft ? null : venueIn(PLAYER.x, PLAYER.z);
       if (document.hidden || !venue) return;
       const now = eventAt(venue.id, showTime());
       if (now.of !== event) {

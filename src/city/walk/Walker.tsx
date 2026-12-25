@@ -7,9 +7,11 @@ import { DUEL, duelStep, shieldNow } from "../arena/duel";
 import { RING } from "../arena/ring";
 import { FIGHT } from "../arena/state";
 import { VENUES, type VenueId, venueBy, venueIn } from "../arena/venues";
-import { museumAt } from "../artifact/interact";
+import { bannerAt, museumAt } from "../artifact/interact";
 import Museum from "../artifact/Museum";
 import { floorHint } from "../artifact/plan";
+import { BALLOON, DECK, fly, SKY } from "../balloon/flight";
+import { climbOut, dropBalloon, flyBack } from "../balloon/state";
 import { AFT, BOAT, STANDS, scull } from "../boat/boat";
 import { FLEET } from "../boat/fleet";
 import { jetties } from "../boat/place";
@@ -33,14 +35,34 @@ import {
 import { cellSpot, station } from "../crime/station";
 import Watch from "../crime/Watch";
 import { FOOTPRINTS } from "../data/footprints";
+import {
+  DUST,
+  HOME,
+  inHome,
+  inRoom,
+  LYING,
+  prayerYaw,
+  toYaw,
+  vicusGround,
+} from "../homes/plan";
+import { owns } from "../homes/rules";
+import {
+  AT as DOING,
+  homely,
+  homeNow,
+  homeStep,
+  leaveHome,
+  showHome,
+} from "../homes/state";
 import { TRACK_Y } from "../landmarks/circusPlan";
 import { interactionAt } from "../life/interact";
 import LifeProps from "../life/LifeProps";
 import { canRide, limits } from "../life/model";
-import { placeAt } from "../life/places";
+import { lifePlaces, placeAt } from "../life/places";
 import { getLife, lifeActions, moveFlags, useLife } from "../life/store";
 import { serverNow } from "../net/presence";
 import { MOVE_RATE } from "../net/protocol";
+import { allAgents } from "../people/agents";
 import { BARGES } from "../people/barges";
 import { boatNear, type Doing, doingAt } from "../play/doings";
 import Scenes from "../play/Scenes";
@@ -53,6 +75,8 @@ import {
   lineStep,
   playNow,
   setAfloat,
+  setAloft,
+  setMode,
   stopPlaying,
 } from "../play/state";
 import { dropHorse, herd } from "../ride/herd";
@@ -79,6 +103,7 @@ import Emperor from "../xeus/Emperor";
 import { guide } from "../xeus/guide";
 import { XEUS } from "../xeus/state";
 import Citizen, { newPose } from "./Citizen";
+import { bodiesNow, forgetBodies, meet, stands, TOUCH } from "./contact";
 import { INPUT, releasePad, setTouch } from "./input";
 import Others from "./Others";
 import { createWalk, loadPhysics, type Walk } from "./physics";
@@ -119,6 +144,18 @@ const RUN_SPEED = 4.6;
 /** Camera distance behind the player, and how far it may zoom. */
 const NEAR_ZOOM = 2.2;
 const FAR_ZOOM = 16;
+/** The same in the balloon: from under the bag, to all of it in view. */
+const AIR_ZOOM = { near: 3, first: 38, far: 110 };
+/** With this much air under it there is nothing for the balloon to touch. */
+const CLEAR_AIR = 150;
+/** Where the basket's underside feels for the ground. */
+const FEELS = [
+  [0, 0],
+  [0.8, 0.8],
+  [0.8, -0.8],
+  [-0.8, 0.8],
+  [-0.8, -0.8],
+];
 /** Camera pitch limits, radians above the horizontal. */
 const LOW = -0.35;
 const HIGH = 1.3;
@@ -218,6 +255,12 @@ export default function Walker() {
   const jump = useRef(false);
   /** Watching the fight from close by, and how far the camera has gone. */
   const close = useRef({ on: false, k: 0 });
+  /** In the balloon: how the camera stood before, and frames since. */
+  const flying = useRef<{
+    distance: number;
+    pitch: number;
+    frames: number;
+  } | null>(null);
   /** In a boat the frame before. */
   const aboard = useRef(false);
   /** The gaze that goes with a race: where it left the camera, and how long
@@ -259,6 +302,15 @@ export default function Walker() {
       // player stands.
       if (process.env.NODE_ENV !== "production") {
         (window as unknown as { __walk: Walk }).__walk = made;
+        Object.assign(window, {
+          __contact: {
+            bodiesNow,
+            stands,
+            TOUCH,
+            places: lifePlaces,
+            agents: allAgents,
+          },
+        });
       }
       HORSE.riding = false;
       setWalk(made);
@@ -267,9 +319,14 @@ export default function Walker() {
     return () => {
       cancelled = true;
       made?.dispose();
+      forgetBodies();
       HORSE.riding = false;
       leaveRace();
       stopPlaying();
+      dropBalloon();
+      leaveHome();
+      PLAYER.aloft = 0;
+      setAloft(false);
       BOAT.on = false;
       BOAT.has = false;
       FLEET.delete("own");
@@ -306,6 +363,7 @@ export default function Walker() {
         const s = getCity();
         if (guide.get().open) return guide.ask(false);
         if (crimeNow().panel) return openPanel(null);
+        if (homely().panel) return showHome(false);
         if (getLife().boxOpen) lifeActions.showBox(false);
         if (getLife().travelling) lifeActions.showTravel(false);
         else if (s.mapOpen) city.openMap(false);
@@ -365,7 +423,10 @@ export default function Walker() {
     el.style.touchAction = "none";
     const zoom = (by: number) => {
       const o = orbit.current;
-      o.distance = Math.min(FAR_ZOOM, Math.max(NEAR_ZOOM, o.distance * by));
+      const [least, most] = flying.current
+        ? [AIR_ZOOM.near, AIR_ZOOM.far]
+        : [NEAR_ZOOM, FAR_ZOOM];
+      o.distance = Math.min(most, Math.max(least, o.distance * by));
     };
     const spread = () => {
       const [a, b] = [...fingers.values()];
@@ -500,6 +561,9 @@ export default function Walker() {
     if (tp) {
       // Wherever it is, they are not in a boat or a chariot there.
       BOAT.on = false;
+      if (BALLOON.on) dropBalloon();
+      if (playNow().mode === "pray" || playNow().mode === "sweep")
+        setMode(null);
       if (lifeTp && CAR.entry) leaveDrive();
       walk.warp(tp.x, tp.z, tp.y);
       motion.current.vx = 0;
@@ -555,6 +619,8 @@ export default function Walker() {
       lived.boxOpen ||
       getCity().mapOpen ||
       crimeNow().panel ||
+      homely().panel ||
+      homely().resting ||
       low
     ) {
       dx = 0;
@@ -601,6 +667,7 @@ export default function Walker() {
       altPressed.current = false;
       horsePressed.current = false;
     }
+    if (BALLOON.on) horsePressed.current = false;
 
     // The horse: hired in a life until nightfall, or lent to a visitor.
     const free = !life || canRide(life);
@@ -728,6 +795,20 @@ export default function Walker() {
 
     const s = walk.state;
     if (!BOAT.on) aboard.current = false;
+    // Out of the balloon: the camera comes back to where it was.
+    if (!BALLOON.on && flying.current) {
+      o.distance = flying.current.distance;
+      o.pitch = flying.current.pitch;
+      flying.current = null;
+      camera.near = STREET_NEAR;
+      camera.updateProjectionMatrix();
+    }
+    if (
+      BALLOON.has &&
+      !BALLOON.on &&
+      Math.hypot(BALLOON.x - s.x, BALLOON.z - s.z) > 90
+    )
+      dropBalloon();
     if (life && BOAT.has && !life.boat) {
       // Nightfall: the boatman has it back.
       BOAT.has = false;
@@ -764,6 +845,48 @@ export default function Walker() {
         look.yaw = o.yaw;
         driveStep(at.x, at.z);
         if (driveDone()) leaveDrive();
+      } else if (BALLOON.on) {
+        const b = BALLOON;
+        if (!flying.current) {
+          flying.current = { distance: o.distance, pitch: o.pitch, frames: 0 };
+          o.distance = AIR_ZOOM.first;
+          o.pitch = 0.16;
+        }
+        const high = b.y - groundAt(b.x, b.z) > CLEAR_AIR;
+        // Not in the first moment, while the one tied down is taken away.
+        if (++flying.current.frames > 4)
+          fly(
+            len > 0 ? { dx, dz } : null,
+            Math.max(
+              -1,
+              Math.min(
+                1,
+                INPUT.lift + Number(held(KEYS.jump)) - Number(held(KEYS.run)),
+              ),
+            ),
+            {
+              floor: (x, y, z) => {
+                let top = Math.max(0, groundAt(x, z));
+                if (high) return top;
+                const down = y - top + 4;
+                for (const [fx, fz] of FEELS)
+                  top = Math.max(
+                    top,
+                    walk.floor(x + fx, y, z + fz, 0.9, down) ?? top,
+                  );
+                return top;
+              },
+              clear: (y, ux, uz, far) =>
+                high ? far : walk.clearance(b.x, y, b.z, ux, 0, uz, far),
+            },
+            dt,
+          );
+        walk.carry(b.x, b.y + DECK, b.z, Math.hypot(b.vx, b.vz), high);
+        m.vx = 0;
+        m.vz = 0;
+        if (len > 0)
+          PLAYER.yaw +=
+            turn(PLAYER.yaw, Math.atan2(dx, dz)) * (1 - Math.exp(-dt * 3));
       } else if (BOAT.on) {
         scull(
           len > 0
@@ -779,6 +902,12 @@ export default function Walker() {
                 Math.abs(bx * c - bz * s) > 3.3 ||
                 Math.abs(bx * s + bz * c) > 10.6
               );
+            }) &&
+            // Other players' boats, unless already up against them.
+            [...FLEET].every(([id, b]) => {
+              if (id === "own") return true;
+              const d = Math.hypot(x - b.x, z - b.z);
+              return d > 2.6 || d >= Math.hypot(BOAT.x - b.x, BOAT.z - b.z);
             }) &&
             // The piers of the bridges.
             walk.clearance(
@@ -826,7 +955,13 @@ export default function Walker() {
         );
         m.vx = Math.sin(HORSE.yaw) * HORSE.speed;
         m.vz = Math.cos(HORSE.yaw) * HORSE.speed;
-        walk.move({ vx: m.vx, vz: m.vz, jump: jump.current }, dt);
+        const by = meet(
+          { ...s, yaw: HORSE.yaw, riding: true, still: false, own: "own" },
+          m.vx,
+          m.vz,
+          dt,
+        );
+        walk.move({ vx: by.vx, vz: by.vz, jump: jump.current }, dt);
         if (s.swimming) getDown();
         // Held up by a wall it brushes: it does not gallop on the spot.
         if (s.speed < HORSE.speed * 0.6)
@@ -846,10 +981,27 @@ export default function Walker() {
         m.vx += (dx * speed - m.vx) * ease;
         m.vz += (dz * speed - m.vz) * ease;
         const fell = s.vy;
+        if (DUEL.fight && DUEL.ring) {
+          const foe = RING[DUEL.ring].toWorld(DUEL.foe.x, DUEL.foe.z);
+          stands("duel", foe.x, s.y, foe.z, { pushes: false });
+        }
+        // Round whoever is in the way; and pushed by them, if just standing.
+        const by = meet(
+          {
+            ...s,
+            yaw: PLAYER.yaw,
+            riding: false,
+            still:
+              locked || lived.asleep || playing.mode !== null || !!DUEL.fight,
+          },
+          m.vx,
+          m.vz,
+          dt,
+        );
         walk.move(
           {
-            vx: m.vx,
-            vz: m.vz,
+            vx: by.vx,
+            vz: by.vz,
             jump: jump.current,
             swim: !life?.carrying && !life?.basket,
           },
@@ -872,6 +1024,16 @@ export default function Walker() {
               (1 - Math.exp(-dt * 3));
           look.yaw = o.yaw;
           fightOn(s.x, s.z);
+        } else if (playing.mode === "pray" && DOING.faith) {
+          PLAYER.yaw +=
+            turn(PLAYER.yaw, prayerYaw(DOING.faith)) * (1 - Math.exp(-dt * 6));
+        } else if (playing.mode === "sweep") {
+          const [dustX, dustZ] = DUST[DOING.patch] ?? DUST[0];
+          const at = inRoom(dustX, dustZ);
+          if (Math.hypot(at.x - s.x, at.z - s.z) > 0.35)
+            PLAYER.yaw +=
+              turn(PLAYER.yaw, Math.atan2(at.x - s.x, at.z - s.z)) *
+              (1 - Math.exp(-dt * 8));
         } else if (playing.mode === "line") {
           PLAYER.yaw += turn(PLAYER.yaw, LINE.yaw) * (1 - Math.exp(-dt * 8));
         } else if (Math.hypot(m.vx, m.vz) > 0.2) {
@@ -884,6 +1046,7 @@ export default function Walker() {
         dry.current = { x: s.x, y: s.y, z: s.z };
       raceStep(s.x, s.z);
       lineStep(s.x, s.z);
+      homeStep(dt, moving);
       // Round the far rope the camera comes too, so forward is home.
       const back = swimNow().race?.turned ?? 0;
       if (back && serverNow() - back < 1600)
@@ -892,14 +1055,15 @@ export default function Walker() {
       // Something to do here, in a life: E does it. Else a row of seats
       // underfoot: offer it, and sit on E.
       const c = getCity();
-      const busy = playing.mode !== null || BOAT.on;
+      const busy = playing.mode !== null || BOAT.on || BALLOON.on;
       const doing = busy
         ? null
         : interactionAt(s.x, s.z, c.hour, c.economy.index.wheat);
       // In the museum: an exhibit to go out to, a placement to look into.
-      const museum = doing || busy ? null : museumAt(s.x, s.z);
+      const museum =
+        doing || busy ? null : (museumAt(s.x, s.z) ?? bannerAt(s.x, s.z));
       // On the Forum: the notice board, with the day's prices and news.
-      const notices = !doing && !museum && atNoticeBoard(s.x, s.z);
+      const notices = !doing && !museum && !busy && atNoticeBoard(s.x, s.z);
       const riding = HORSE.riding;
       // Without a life there is no purse: the stables lend a visitor one.
       const lend =
@@ -973,7 +1137,37 @@ export default function Walker() {
               },
             }
           : null;
+      // In the balloon: out of it only once it stands on something dry.
+      const landed = BALLOON.on && BALLOON.height < 0.5 && BALLOON.y > 0.25;
+      const air: Doing | null = BALLOON.on
+        ? {
+            ...(landed && {
+              hint: "E · Step out",
+              run: () => {
+                const b = BALLOON;
+                for (let i = 0; i < 12; i++) {
+                  const a = PLAYER.yaw + (i / 12) * Math.PI * 2;
+                  const [ux, uz] = [Math.sin(a), Math.cos(a)];
+                  if (walk.clearance(b.x, b.y + 1.2, b.z, ux, 0, uz, 2.6) < 2.6)
+                    continue;
+                  const [x, z] = [b.x + ux * 2.1, b.z + uz * 2.1];
+                  const y = walk.floor(x, b.y, z, 1.1, 2.4);
+                  if (y === null || y < 0.25) continue;
+                  void climbOut(() => {
+                    walk.warp(x, z, y + 0.6);
+                    slide.current = { x: b.x - x, z: b.z - z };
+                  });
+                  return;
+                }
+                say("There is no room to step out here");
+              },
+            }),
+            alt: "R · Fly back to the museum",
+            altRun: () => void flyBack(),
+          }
+        : null;
       const fun =
+        air ??
         boat ??
         (doing || museum || notices || riding || race || hide || CRIME.hiding
           ? null
@@ -1142,14 +1336,36 @@ export default function Walker() {
     p.drive = CAR.entry
       ? { lean: 0.012 * CAR.d.v, side: 0.02 * CAR.d.across }
       : null;
-    if (BOAT.on || CAR.entry) p.speed = 0;
+    if (BOAT.on || CAR.entry || BALLOON.on) p.speed = 0;
+    p.pray =
+      playing.mode === "pray" && DOING.faith
+        ? { faith: DOING.faith, t: DOING.t }
+        : null;
+    p.sweep = playing.mode === "sweep" ? DOING.t : null;
+    setAloft(BALLOON.on);
+    PLAYER.aloft = BALLOON.on
+      ? Math.max(0.01, BALLOON.y - groundAt(BALLOON.x, BALLOON.z))
+      : 0;
+    if (BALLOON.has)
+      SKY.set("own", {
+        x: BALLOON.x,
+        y: BALLOON.y,
+        z: BALLOON.z,
+        yaw: BALLOON.yaw,
+        burn: BALLOON.on ? BALLOON.burn : 0.1,
+      });
     p.rod = playing.mode === "line" ? Number(playing.bite) : null;
     p.shield = DUEL.fight ? shieldNow() : null;
     if (DUEL.fight) {
       p.weapon = "sword";
       if (DUEL.struckAt) p.strike = DUEL.struckAt;
     }
-    p.fallen = low || (beaten && s.speed < 0.3 && !s.swimming);
+    // In their own bed, or on the straw.
+    const abed =
+      (lived.asleep || homely().resting) && inHome(s.x, s.z)
+        ? inRoom(LYING.x, LYING.z)
+        : null;
+    p.fallen = low || !!abed || (beaten && s.speed < 0.3 && !s.swimming);
     p.load = !!life?.carrying;
     p.basket = !!life?.basket;
 
@@ -1161,11 +1377,16 @@ export default function Walker() {
     const fade = Math.exp(-dt * 9);
     step.x *= fade;
     step.z *= fade;
-    const fx0 = sitting ? sitting.x : s.x + step.x;
-    const fz0 = sitting ? sitting.z : s.z + step.z;
+    if (abed) PLAYER.yaw = toYaw(1, 0);
+    const fx0 = sitting ? sitting.x : abed ? abed.x : s.x + step.x;
+    const fz0 = sitting ? sitting.z : abed ? abed.z : s.z + step.z;
     // Ease the body (and the camera) over each step's rise, rather than
     // popping up a stair a step at a time.
-    const fy = sitting ? sitting.y : s.y;
+    const fy = sitting
+      ? sitting.y
+      : abed
+        ? vicusGround() + HOME.floor + (owns(homeNow(), "bed") ? 0.36 : 0.07)
+        : s.y;
     const lag = fy - shownY.current;
     shownY.current =
       Math.abs(lag) > 0.6
@@ -1213,7 +1434,9 @@ export default function Walker() {
     const hy0 =
       fy0 +
       (sitting ? SEATED_HEAD : HEAD + SADDLE * p.ride) +
-      0.3 * afloat.current;
+      0.3 * afloat.current +
+      // Standing back from the balloon, to look at all of it.
+      (flying.current ? 7 * Math.min(1, Math.max(0, (o.shown - 6) / 26)) : 0);
     const back = o.distance + 1.6 * p.ride;
     const hx = fx0 + (FIGHT.x - fx0) * away;
     const hy = hy0 + (FIGHT.y + 1.1 - hy0) * away;
@@ -1281,6 +1504,14 @@ export default function Walker() {
       look = [mix(hx, XEUS.at[0]), mix(hy, XEUS.at[1]), mix(hz, XEUS.at[2])];
     }
     camera.position.set(ex, ey, ez);
+    // From high up the depth is spread further out, or roofs would flicker.
+    if (flying.current) {
+      const near = Math.max(STREET_NEAR, Math.min(5, o.shown * 0.2));
+      if (Math.abs(near / camera.near - 1) > 0.08) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+    }
     camera.lookAt(...look);
     PLAYER.eye = [ex, ey, ez];
     PLAYER.look = look;
@@ -1295,6 +1526,7 @@ export default function Walker() {
         riding: HORSE.riding,
         chased: CRIME.seen,
         boat: BOAT.on,
+        balloon: BALLOON.on,
       });
       const pace = HORSE.riding ? s.speed : p.speed;
       const was = lastSent.current;
@@ -1333,7 +1565,7 @@ export default function Walker() {
     <>
       <group ref={figure} visible={walk !== null}>
         <Suspense fallback={null}>
-          <Citizen pose={pose.current} character={character} />
+          <Citizen pose={pose.current} character={character} own />
         </Suspense>
       </group>
       {walk && (

@@ -17,3 +17,6 @@ export function takeWarp(): At | null {
   pending = null;
   return at;
 }
+
+if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
+  (window as unknown as { __warp: unknown }).__warp = requestWarp;

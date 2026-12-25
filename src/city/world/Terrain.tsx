@@ -1,7 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import { BufferAttribute, Color, PlaneGeometry } from "three";
+import {
+  BufferAttribute,
+  Color,
+  MeshStandardMaterial,
+  PlaneGeometry,
+} from "three";
 import { gardenFactor } from "../data/city";
 import { TIBER_WIDTH, WORLD_SIZE } from "../data/layout";
 import {
@@ -11,6 +16,7 @@ import {
   smoothstep,
   undulation,
 } from "./heightfield";
+import { surfaced } from "./surface";
 
 /** How far the plain beyond the square runs, so the horizon is never a hard edge. */
 const PLAIN_SIZE = 60000;
@@ -82,17 +88,29 @@ const PLAIN_STRIPS = (() => {
 
 export default function Terrain() {
   const geometry = useMemo(buildTerrain, []);
+  const earth = useMemo(
+    () =>
+      surfaced(
+        new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+        {
+          pattern: "earth",
+          lie: "flat",
+          ground: true,
+          weather: 0.35,
+        },
+      ),
+    [],
+  );
   return (
     <>
       {/* Solid: walked on in the streets (see walk/physics). */}
       <mesh
         geometry={geometry}
+        material={earth}
         receiveShadow
         castShadow
         userData={{ solid: true }}
-      >
-        <meshStandardMaterial vertexColors roughness={0.95} metalness={0} />
-      </mesh>
+      />
       {PLAIN_STRIPS.map(([x, z, w, d]) => (
         <mesh
           key={`${x},${z}`}

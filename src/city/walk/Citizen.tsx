@@ -2,7 +2,7 @@
 
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useId, useMemo } from "react";
 import {
   type AnimationAction,
   AnimationMixer,
@@ -33,8 +33,21 @@ import {
   WALK_CLIP,
   WOOL,
 } from "./body";
+import { makeBroom } from "./broom";
+import { carry } from "./carry";
+import { type Body, stands } from "./contact";
 import { fists, PUNCH_S } from "./fists";
-import { makeRod, makeShield, oar, reins, rod, shield } from "./poses";
+import { PLAYER } from "./player";
+import {
+  makeRod,
+  makeShield,
+  oar,
+  prays,
+  reins,
+  rod,
+  shield,
+  sweeps,
+} from "./poses";
 import { swim } from "./swimming";
 import { weapon as makeWeapon } from "./weapons";
 
@@ -91,6 +104,10 @@ export type Pose = {
   shield?: number | null;
   /** Fishing: how far the rod dips, 0..1. */
   rod?: number | null;
+  /** At prayer: whose way, and for how many seconds. */
+  pray?: { faith: "church" | "mosque"; t: number } | null;
+  /** Sweeping, for so many seconds. */
+  sweep?: number | null;
 };
 
 export function newPose(): Pose {
@@ -164,25 +181,15 @@ const CAP = new SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, 1.75).scale(
 /** How long a weapon stays out, or fists up, after a blow, seconds. */
 const DRAWN = 3;
 
-/** Put `thing` at `offset` from `bone`'s rest place, in the body's own frame, and let it ride the bone. */
-export function carry(
-  model: Object3D,
-  bone: string,
-  thing: Object3D,
-  offset: Vector3,
-) {
-  const b = model.getObjectByName(bone);
-  if (!b) return;
-  model.updateMatrixWorld(true);
-  const at = model.worldToLocal(b.getWorldPosition(new Vector3()));
-  model.add(thing);
-  thing.position.copy(at).add(offset);
-  thing.updateMatrixWorld(true);
-  b.attach(thing);
-}
-
 const at = new Vector3();
 const ahead = new Vector3();
+
+/** Whether it is drawn at all. */
+function shown(o: Object3D) {
+  for (let p: Object3D | null = o; p; p = p.parent)
+    if (!p.visible) return false;
+  return true;
+}
 
 /** Knees out round the horse, hands to the reins, leaning into a gallop. */
 function astride(b: Parameters<typeof aim>[0], { ride, gallop }: Pose) {
@@ -209,13 +216,20 @@ export default function Citizen({
   character,
   watch = false,
   cloth = WOOL,
+  own = false,
+  touch,
 }: {
   pose: Pose;
   character?: Character | null;
   /** One of the city watch. */
   watch?: boolean;
   cloth?: Color;
+  /** The player's own: everyone else's is in their way (contact.ts). */
+  own?: boolean;
+  /** How others meet them, if not as anyone. */
+  touch?: Partial<Body>;
 }) {
+  const id = useId();
   const man = useGLTF(CITIZEN_URL);
   const woman = useGLTF(CITIZEN_FEMALE_URL);
   const { scene, animations } = man;
@@ -228,7 +242,10 @@ export default function Citizen({
       const look: Look = character
         ? {
             cloth: watch ? WATCH_CLOTH : cloth,
+            shoes: watch ? "boots" : "sandals",
             skin: character.skin,
+            face: character.face,
+            stubble: watch ? 0.4 : 0,
             hair: character.hair,
             hairColor: character.hairColor,
             beard: false,
@@ -275,6 +292,7 @@ export default function Citizen({
       const held = {
         shield: null as Object3D | null,
         rod: null as Object3D | null,
+        broom: null as Object3D | null,
       };
       return { model, mixer, actions, sack, basket, body, hand, held };
     }, [scene, animations, woman.scene, character, watch, cloth]);
@@ -320,6 +338,19 @@ export default function Citizen({
 
   useFrame((_, delta) => {
     if (pose.away) return;
+    if (
+      !own &&
+      !pose.fallen &&
+      !pose.swim &&
+      !pose.drive &&
+      !pose.oar &&
+      pose.ride < 0.5 &&
+      shown(model)
+    ) {
+      model.parent?.getWorldPosition(at);
+      if (Math.hypot(at.x - PLAYER.x, at.z - PLAYER.z) < 8)
+        stands(id, at.x, at.y, at.z, touch);
+    }
     const dt = Math.min(delta, 0.1);
     const play = (name: Clip) => {
       const a = actions.get(name);
@@ -467,6 +498,13 @@ export default function Citizen({
       model.updateMatrixWorld(true);
       rod(body, held.rod, pose.rod);
     }
+    if (pose.sweep != null && !held.broom) {
+      held.broom = makeBroom();
+      model.add(held.broom);
+    }
+    if (held.broom) held.broom.visible = pose.sweep != null;
+    if (held.broom && pose.sweep != null) sweeps(body, held.broom, pose.sweep);
+    if (pose.pray) prays(body, pose.pray.faith, pose.pray.t);
     // Fists up for a while after a punch, unless running or sat down.
     const up =
       !watch &&
@@ -476,6 +514,8 @@ export default function Citizen({
       !pose.swim &&
       !pose.drive &&
       !pose.oar &&
+      !pose.pray &&
+      pose.sweep == null &&
       state.sit === "standing" &&
       (state.punch < PUNCH_S || (state.since < DRAWN && pose.speed < 2.5));
     state.guard += (Number(up) - state.guard) * (1 - Math.exp(-dt * 16));

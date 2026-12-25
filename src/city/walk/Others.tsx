@@ -9,10 +9,12 @@ import {
   Sprite,
   SpriteMaterial,
 } from "three";
+import { DECK, SKY } from "../balloon/flight";
 import { AFT } from "../boat/boat";
 import { FLEET } from "../boat/fleet";
 import { DOWN_S } from "../crime/rules";
 import { isThief } from "../crime/state";
+import { inHome } from "../homes/plan";
 import type { Character } from "../life/model";
 import {
   isAsleep,
@@ -30,6 +32,9 @@ import Citizen, { newPose } from "./Citizen";
 
 /** A line said stays over the speaker's head this long, ms. */
 const SAID_FOR = 6000;
+
+/** Other players are in the way, but do not push, and can be squeezed past. */
+const PLAYERS = { pushes: false, soft: true };
 
 /** A name, and under it the last thing said, drawn on a canvas for a sprite. */
 function makeTag() {
@@ -105,6 +110,7 @@ function Other({ id }: { id: string }) {
     () => () => {
       dropHorse(id);
       FLEET.delete(id);
+      SKY.delete(id);
     },
     [id],
   );
@@ -114,10 +120,12 @@ function Other({ id }: { id: string }) {
     const rr = remote(id);
     if (!g || !rr) return;
     const s = placeOf(rr, at.current);
-    if (!s || isAsleep(s)) {
+    // Everyone is at home in the same house: nobody is in another's.
+    if (!s || isAsleep(s) || inHome(s.x, s.z)) {
       g.visible = false;
       dropHorse(id);
       FLEET.delete(id);
+      SKY.delete(id);
       return;
     }
     g.visible = true;
@@ -125,15 +133,19 @@ function Other({ id }: { id: string }) {
     g.rotation.y = s.yaw;
     const p = pose.current;
     p.speed = s.speed;
-    p.airborne = (s.flags & FLAG.airborne) !== 0;
+    const three = FLAG.airborne | FLAG.riding | FLAG.sitting;
+    const balloon = (s.flags & three) === three;
+    p.airborne = (s.flags & FLAG.airborne) !== 0 && !balloon;
     p.swim = swims(s.y);
     const boat =
-      (s.flags & FLAG.riding) !== 0 && (s.flags & FLAG.sitting) !== 0;
-    p.sit = (s.flags & FLAG.sitting) !== 0 && !boat;
+      (s.flags & FLAG.riding) !== 0 &&
+      (s.flags & FLAG.sitting) !== 0 &&
+      !balloon;
+    p.sit = (s.flags & FLAG.sitting) !== 0 && !boat && !balloon;
     p.load = (s.flags & FLAG.sack) !== 0;
     p.basket = (s.flags & FLAG.basket) !== 0;
     // On horseback: their horse under them, and they rise with it.
-    const riding = (s.flags & FLAG.riding) !== 0 && !boat;
+    const riding = (s.flags & FLAG.riding) !== 0 && !boat && !balloon;
     if (boat) {
       // They stand at its stern.
       const go = Math.min(1, s.speed / 3);
@@ -152,6 +164,11 @@ function Other({ id }: { id: string }) {
       FLEET.delete(id);
       p.oar = null;
     }
+    if (balloon) {
+      SKY.set(id, { x: s.x, y: s.y - DECK, z: s.z, yaw: s.yaw, burn: 0.4 });
+      p.speed = 0;
+      p.swim = false;
+    } else SKY.delete(id);
     p.ride = riding ? 1 : 0;
     p.gallop = Math.min(1, Math.max(0, (s.speed - 5) / 4));
     p.lift = 0;
@@ -178,7 +195,7 @@ function Other({ id }: { id: string }) {
     <group ref={group}>
       <primitive object={tag.sprite} position={[0, 2.25, 0]} />
       <Suspense fallback={null}>
-        <Citizen pose={pose.current} character={character} />
+        <Citizen pose={pose.current} character={character} touch={PLAYERS} />
       </Suspense>
     </group>
   );

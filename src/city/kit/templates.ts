@@ -59,6 +59,30 @@ export const T = {
       () => new SphereGeometry(1, seg, seg / 2, 0, Math.PI * 2, 0, Math.PI / 2),
     ),
 
+  /** Radius 1, about the origin. */
+  ball: (seg = 12) =>
+    cached(`ball${seg}`, () => new SphereGeometry(1, seg, seg / 2)),
+
+  /** A new moon, radius 1, its horns up, facing z. */
+  crescent: () =>
+    cached("crescent", () => {
+      const s = new Shape();
+      const gap = 0.62;
+      s.absarc(0, 0, 1, Math.PI / 2 - gap, Math.PI / 2 + gap, true);
+      // Back along a smaller circle through the same two horns.
+      const hx = Math.sin(gap);
+      const hy = Math.cos(gap);
+      const up = 0.32;
+      const from = Math.atan2(hy - up, -hx);
+      const to = Math.atan2(hy - up, hx);
+      s.absarc(0, up, Math.hypot(hx, hy - up), from, to + Math.PI * 2, false);
+      return new ExtrudeGeometry(s, {
+        depth: 0.2,
+        bevelEnabled: false,
+        curveSegments: 20,
+      }).translate(0, 0, -0.1);
+    }),
+
   /** Radius 1, flat, facing up. */
   disc: (seg = 48) =>
     cached(`disc${seg}`, () =>

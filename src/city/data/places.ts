@@ -28,11 +28,21 @@ export const PLACES: Place[] = [
   {
     key: "artifact",
     latin: "Artifact",
-    english: "The museum: start here",
+    english: "The museum",
     kind: "area",
     x: 490,
     z: 90,
     lift: 22,
+    rank: 0,
+  },
+  {
+    key: "vicus",
+    latin: "Vicus Novus",
+    english: "Your street: home, church, mosque",
+    kind: "area",
+    x: 380,
+    z: -90,
+    lift: 30,
     rank: 0,
   },
   {

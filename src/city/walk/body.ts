@@ -8,19 +8,42 @@
  */
 import {
   type AnimationClip,
-  BufferAttribute,
   BufferGeometry,
   Color,
-  DoubleSide,
   type Material,
   type Mesh,
-  MeshStandardMaterial,
+  type MeshStandardMaterial,
   type Object3D,
+  Quaternion,
   SkinnedMesh,
   Vector3,
 } from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { SKIN_TONES } from "../people/agents";
+import { CHILD_MARKS, HEAD, makeChild } from "./child";
+import { cutCloak } from "./cloak";
+import {
+  eyes,
+  garment,
+  type Legs,
+  locks,
+  type Shoes,
+  skin,
+  type Trim,
+} from "./cloth";
+import { FACES, type Face, faceWarp, MARKS, type Marks } from "./faces";
+import {
+  bound,
+  CUTS,
+  grow,
+  type Head,
+  longBeard,
+  refit,
+  skullOf,
+  veil,
+} from "./hair";
+import { bend, ride, settle, skinned } from "./shape";
+import { type Measure, type Sex, tailor } from "./tailor";
 
 /** Bundled, so each has its contents in its name and browsers can keep it. */
 export const CITIZEN_URL = new URL("./models/citizen.glb", import.meta.url)
@@ -30,19 +53,35 @@ export const CITIZEN_FEMALE_URL = new URL(
   import.meta.url,
 ).href;
 
-export type Sex = "male" | "female";
+export type { Sex };
 
 /** Natural ground speed of each clip, metres per second, from its root motion. */
 export const WALK_CLIP = 0.97;
 export const JOG_CLIP = 5.36;
 
+/** The first two of each come with the characters; hair.ts makes the rest. */
 export const HAIRS: Record<Sex, string[]> = {
-  male: ["Hair_SimpleParted", "Hair_Buzzed"],
-  female: ["Hair_Buns", "Hair_Long"],
+  male: [
+    "Hair_SimpleParted",
+    "Hair_Buzzed",
+    "Hair_Forward",
+    "Hair_Curls",
+    "Hair_Shaggy",
+    "Hair_Receding",
+  ],
+  female: [
+    "Hair_Buns",
+    "Hair_Long",
+    "Hair_Knot",
+    "Hair_Plait",
+    "Hair_Waves",
+    "Hair_Curls",
+  ],
 };
-const BEARD = "Hair_Beard";
+/** Beards by length; none at 0. */
+const BEARDS = ["", "Hair_Beard", "Hair_LongBeard"];
 
-/** Undyed wool, and the narrow stripes (clavi) and belt. */
+/** Undyed wool, the madder red of its stripes, and belt leather. */
 export const WOOL = new Color("#e6dcc4");
 const CLAVUS = new Color("#7a2f24");
 const BELT = new Color("#4a3426");
@@ -62,211 +101,6 @@ export const HAIR_COLORS = [
  */
 const BASE_TONE = new Color(SKIN_TONES[1]);
 
-/** Bones the tunic hangs from: the trunk and the tops of the legs. */
-const TRUNK = /^(pelvis|spine_0[123]|clavicle_[lr]|thigh_[lr])$/;
-
-/** Shares of the body's height: the hips, where the cloth starts to hang. */
-const HIP = 0.54;
-
-/** A knee-length tunic for men; for women a long one, to the ankles. */
-const RINGS: Record<Sex, number[]> = {
-  male: [
-    0.835, 0.81, 0.77, 0.72, 0.665, 0.61, 0.575, 0.54, 0.5, 0.46, 0.41, 0.36,
-    0.315,
-  ],
-  female: [
-    0.835, 0.81, 0.77, 0.72, 0.665, 0.61, 0.575, 0.54, 0.5, 0.46, 0.41, 0.36,
-    0.31, 0.25, 0.19, 0.13, 0.075,
-  ],
-};
-
-/**
- * How much of the hem hangs from the hips rather than following the thighs:
- * enough to keep it from splitting between striding legs, little enough to
- * come forward over the knees when seated. A long skirt hangs more.
- */
-const HANG: Record<Sex, number> = { male: 0.35, female: 0.6 };
-
-/** How much the skirt widens below the hips, per share of height. */
-const FLARE: Record<Sex, number> = { male: 0.5, female: 0.9 };
-
-/**
- * Cloth fitted to the body in its rest pose: rings of the trunk's own girth
- * from the shoulders down, a little looser, hanging straight below the hips.
- * Each vertex takes the bone weights of the body nearest to it, so the cloth
- * moves with the trunk and swings with the legs. Vertex colours are white
- * where the material's colour should show (it is the dye) and darker for the
- * stripes and the belt.
- */
-function tailor(body: SkinnedMesh, sex: Sex) {
-  const g = body.geometry;
-  const pos = g.attributes.position;
-  const skinIndex = g.attributes.skinIndex;
-  const skinWeight = g.attributes.skinWeight;
-  const bones = body.skeleton.bones;
-  const trunk = bones.map((b) => TRUNK.test(b.name));
-  const pelvis = bones.findIndex((b) => b.name === "pelvis");
-  const rings = RINGS[sex];
-  const hang = HANG[sex];
-  const hem = rings[rings.length - 1];
-
-  // The trunk's vertices: those mostly carried by a trunk bone.
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  const pts: number[] = [];
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y);
-    let best = 0;
-    let bone = -1;
-    for (let k = 0; k < 4; k++) {
-      const w = skinWeight.getComponent(i, k);
-      if (w > best) {
-        best = w;
-        bone = skinIndex.getComponent(i, k);
-      }
-    }
-    if (bone >= 0 && trunk[bone]) pts.push(i);
-  }
-  const H = maxY - minY;
-  const at = (f: number) => minY + f * H;
-
-  const SEG = 32;
-  const margin = 0.02 * H;
-  const band = 0.025 * H;
-
-  // Centre of the trunk, front to back and side to side.
-  let cx = 0;
-  let cz = 0;
-  for (const i of pts) {
-    cx += pos.getX(i);
-    cz += pos.getZ(i);
-  }
-  cx /= pts.length;
-  cz /= pts.length;
-
-  const radius: number[][] = rings.map((f) => {
-    const y = at(f);
-    const r = new Array<number>(SEG).fill(0);
-    for (const i of pts) {
-      if (Math.abs(pos.getY(i) - y) > band) continue;
-      const dx = pos.getX(i) - cx;
-      const dz = pos.getZ(i) - cz;
-      const a = Math.atan2(dx, dz);
-      const bin = Math.round(((a + Math.PI) / (Math.PI * 2)) * SEG) % SEG;
-      const d = Math.hypot(dx, dz);
-      for (const k of [bin - 1, bin, bin + 1]) {
-        const j = (k + SEG) % SEG;
-        r[j] = Math.max(r[j], d);
-      }
-    }
-    // Fill any empty direction from its neighbours, then smooth round.
-    for (let pass = 0; pass < 2; pass++) {
-      for (let j = 0; j < SEG; j++) {
-        if (r[j] > 0) continue;
-        r[j] = Math.max(r[(j + 1) % SEG], r[(j + SEG - 1) % SEG]);
-      }
-    }
-    return r.map(
-      (_, j) =>
-        (r[(j + SEG - 1) % SEG] + 2 * r[j] + r[(j + 1) % SEG]) / 4 + margin,
-    );
-  });
-  // The neckline draws in over the shoulders.
-  for (let j = 0; j < SEG; j++) radius[0][j] = radius[1][j] * 0.55;
-  // Below the hips the cloth hangs, flaring a little, and does not hug the legs.
-  const hip = rings.indexOf(HIP);
-  for (let k = hip + 1; k < rings.length; k++) {
-    const flare = 1 + (HIP - rings[k]) * FLARE[sex];
-    for (let j = 0; j < SEG; j++) {
-      radius[k][j] = Math.max(radius[k][j], radius[hip][j] * flare);
-    }
-  }
-
-  // Men's tunics have the clavi and a belt at the waist; women's long tunics
-  // are plain, girdled under the bust.
-  const beltAt = sex === "male" ? 0.61 : 0.72;
-  const n = rings.length * SEG;
-  const position = new Float32Array(n * 3);
-  const color = new Float32Array(n * 3);
-  const index16 = new Uint16Array(n * 4);
-  const weight = new Float32Array(n * 4);
-  const white = new Color(1, 1, 1);
-  const stripe = CLAVUS.clone().multiplyScalar(1 / WOOL.r);
-  const c = new Color();
-  for (let k = 0; k < rings.length; k++) {
-    for (let j = 0; j < SEG; j++) {
-      const v = k * SEG + j;
-      const a = (j / SEG) * Math.PI * 2 - Math.PI;
-      const x = cx + Math.sin(a) * radius[k][j];
-      const z = cz + Math.cos(a) * radius[k][j];
-      const y = at(rings[k]);
-      position.set([x, y, z], v * 3);
-
-      const side = Math.abs(Math.sin(a));
-      const clavus =
-        sex === "male" && side > 0.3 && side < 0.42 && rings[k] > HIP;
-      const belt = Math.abs(rings[k] - beltAt) < 0.01;
-      c.copy(belt ? BELT : clavus ? stripe : white);
-      color.set([c.r, c.g, c.b], v * 3);
-
-      // Weights from the nearest trunk vertices, by inverse distance.
-      const near: [number, number][] = [];
-      for (const i of pts) {
-        const d = Math.hypot(pos.getX(i) - x, pos.getY(i) - y, pos.getZ(i) - z);
-        if (near.length < 6) near.push([d, i]);
-        else if (d < near[5][0]) near[5] = [d, i];
-        else continue;
-        near.sort((p, q) => p[0] - q[0]);
-      }
-      const acc = new Map<number, number>();
-      for (const [d, i] of near) {
-        const s = 1 / (d + 1e-4);
-        for (let q = 0; q < 4; q++) {
-          const w = skinWeight.getComponent(i, q) * s;
-          if (w <= 0) continue;
-          const bone = skinIndex.getComponent(i, q);
-          acc.set(bone, (acc.get(bone) ?? 0) + w);
-        }
-      }
-      // The skirt follows the legs only part way: the rest hangs from the hips.
-      let total = 0;
-      for (const w of acc.values()) total += w;
-      if (rings[k] < HIP && pelvis >= 0) {
-        const h = Math.min(hang, ((HIP - rings[k]) / (HIP - hem)) * hang);
-        for (const [b, w] of acc) acc.set(b, (w / total) * (1 - h));
-        acc.set(pelvis, (acc.get(pelvis) ?? 0) + h);
-      }
-      const top = [...acc.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4);
-      const sum = top.reduce((s, [, w]) => s + w, 0) || 1;
-      top.forEach(([b, w], q) => {
-        index16[v * 4 + q] = b;
-        weight[v * 4 + q] = w / sum;
-      });
-    }
-  }
-
-  const idx: number[] = [];
-  for (let k = 0; k < rings.length - 1; k++) {
-    for (let j = 0; j < SEG; j++) {
-      const a = k * SEG + j;
-      const b = k * SEG + ((j + 1) % SEG);
-      const d = (k + 1) * SEG + j;
-      const e = (k + 1) * SEG + ((j + 1) % SEG);
-      idx.push(a, d, b, b, d, e);
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(position, 3));
-  geometry.setAttribute("color", new BufferAttribute(color, 3));
-  geometry.setAttribute("skinIndex", new BufferAttribute(index16, 4));
-  geometry.setAttribute("skinWeight", new BufferAttribute(weight, 4));
-  geometry.setIndex(idx);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 /** The body's own mesh: the largest skinned mesh that is not hair. */
 function bodyOf(model: Object3D) {
   let body: SkinnedMesh | null = null;
@@ -284,48 +118,363 @@ function bodyOf(model: Object3D) {
   return body as SkinnedMesh | null;
 }
 
-/** Everything one body file gives, made ready once. */
+/** Everything one body gives, made ready once. */
 export type Kit = {
   sex: Sex;
+  child: boolean;
+  /** The body, eyes and brows, bare, in its rest pose. */
   scene: Object3D;
   clips: AnimationClip[];
   tunic: BufferGeometry | null;
+  /** Its legs, which a cloak falls behind. */
+  legs: Legs;
+  measure: Measure;
+  /** From the soles to the crown, metres. */
+  stature: number;
+  head: Head;
+  bones: string[];
+  /** The hair's own texture. */
+  mane: MeshStandardMaterial | null;
+  /** Everything on the head by name, before a face is given to it. */
+  parts: Map<string, BufferGeometry>;
+  /** What is made when first asked for. */
+  make: Record<string, () => BufferGeometry | null>;
+  /** The cloak, a little at a time. */
+  cutting: (() => ReturnType<typeof cutCloak>) | null;
+  faces: Face[];
+  marks: Marks;
+  /** Parts as each face has them. */
+  faced: Map<string, BufferGeometry>;
 };
 
 const kits = new WeakMap<Object3D, Kit>();
+const childKits = new WeakMap<Object3D, Kit>();
+const BODY = "body";
+
+/** A kit from a body that has been settled, and is this one's to alter. */
+function kitOf(
+  scene: Object3D,
+  sex: Sex,
+  clips: AnimationClip[],
+  child: boolean,
+): Kit {
+  const body = bodyOf(scene);
+  const parts = new Map<string, BufferGeometry>();
+  let mane: MeshStandardMaterial | null = null;
+  for (const m of skinned(scene)) {
+    parts.set(m === body ? BODY : m.name, m.geometry);
+    if (!m.name.startsWith("Hair_")) continue;
+    mane = m.material as MeshStandardMaterial;
+    m.removeFromParent();
+  }
+  const at = (name: string) =>
+    scene.getObjectByName(name)?.getWorldPosition(new Vector3()) ??
+    new Vector3();
+  body?.geometry.computeBoundingBox();
+  const bones = body?.skeleton.bones.map((b) => b.name) ?? [];
+  const kit: Kit = {
+    sex,
+    child,
+    scene,
+    clips,
+    // The shoulders of these bodies are at the same share of their height.
+    ...(body
+      ? cutFor(
+          parts,
+          body,
+          sex,
+          child ? at("neck_01").y / NECK_SHARE : undefined,
+        )
+      : {
+          tunic: null,
+          measure: { base: 0, height: 1 },
+        }),
+    stature: body?.geometry.boundingBox?.max.y ?? 1,
+    head: { at: at("Head"), scale: child ? HEAD : 1 },
+    legs: {
+      bones: LEGS.map((n) => bones.indexOf(n)),
+      at: LEGS.map(at),
+      skirt: sex === "female" ? 0.07 : 0,
+    },
+    bones,
+    mane,
+    parts,
+    make: {},
+    cutting: null,
+    faces: FACES[child ? "child" : sex],
+    marks: child ? CHILD_MARKS : MARKS[sex],
+    faced: new Map(),
+  };
+  const { tunic } = kit;
+  if (body && tunic && !child)
+    kit.cutting = () => cutCloak(scene, body, tunic, sex, clips, kit.measure);
+  kit.make.cloak = () => {
+    const work = kit.cutting?.();
+    if (!work) return null;
+    let cut = work.next();
+    while (!cut.done) cut = work.next();
+    return cut.value;
+  };
+  const riding = (g: BufferGeometry) => ride(g, kit.bones.indexOf("Head"));
+  const from = (name: string, to: (g: BufferGeometry) => BufferGeometry) => {
+    const g = part(kit, name);
+    return g && riding(to(g));
+  };
+  const { head } = kit;
+  const buns = "Hair_Buns";
+  if (parts.has(buns)) {
+    const plain = "Hair_Plain";
+    kit.make[plain] = () => from(buns, (g) => bound(g, head, "plain"));
+    kit.make.Hair_Knot = () => from(buns, (g) => bound(g, head, "knot"));
+    kit.make.Hair_Plait = () => from(buns, (g) => bound(g, head, "plait"));
+    for (const name of ["Hair_Waves", "Hair_Curls"])
+      kit.make[name] = () =>
+        from(plain, (g) =>
+          grow(
+            g,
+            head,
+            CUTS[name],
+            name === "Hair_Waves" ? part(kit, buns) : null,
+          ),
+        );
+  } else {
+    for (const name of [
+      "Hair_Forward",
+      "Hair_Curls",
+      "Hair_Shaggy",
+      "Hair_Receding",
+    ])
+      kit.make[name] = () =>
+        from("Hair_Buzzed", (g) => grow(g, head, CUTS[name]));
+    kit.make.Hair_LongBeard = () =>
+      from("Hair_Beard", (g) => longBeard(g, head));
+  }
+  kit.make.veil = () =>
+    veil(head, kit.measure, {
+      head: kit.bones.indexOf("Head"),
+      neck: kit.bones.indexOf("neck_01"),
+      chest: kit.bones.indexOf("spine_03"),
+    });
+  return kit;
+}
+
+/** Hair whose colours are its own, not the characters' texture. */
+const GROWN = new Set(Object.keys(CUTS));
+
+/** Clothes for a body, and the body as it shows in them. */
+function cutFor(
+  parts: Map<string, BufferGeometry>,
+  ...how: Parameters<typeof tailor>
+) {
+  const { limbs, ...rest } = tailor(...how);
+  parts.set("limbs", limbs);
+  return rest;
+}
+
+const LEGS = ["l", "r"].flatMap((s) =>
+  ["thigh", "calf", "foot"].map((n) => `${n}_${s}`),
+);
+
+/** How far up a body its neck begins. */
+const NECK_SHARE = 0.84;
+
+/** A part of a kit, made if need be. */
+export function part(kit: Kit, name: string) {
+  let g = kit.parts.get(name) ?? null;
+  if (!g) {
+    g = kit.make[name]?.() ?? null;
+    if (g) kit.parts.set(name, g);
+  }
+  return g;
+}
+
+/** The job of making a kit's cloak, given back until it is finished. */
+export function cloakJob(kit: Kit) {
+  let work: ReturnType<typeof cutCloak> | undefined;
+  const job = (): unknown => {
+    // Someone may have wanted it at once in the meantime.
+    if (!kit.cutting || kit.parts.has("cloak")) return;
+    work ??= kit.cutting();
+    const cut = work.next();
+    if (!cut.done) return [job];
+    kit.parts.set("cloak", cut.value);
+  };
+  return job;
+}
+
+/** Milliseconds of getting ready done at a time, if no one job is longer. */
+const SLICE = 8;
 
 /**
- * A kit from a loaded body file. The woman's file has no clips: she plays the
- * man's (`clips`), keeping her own bone lengths, with his hip movements scaled
- * to her height.
+ * Makes ready what would otherwise be made as the first to wear it comes by,
+ * a little at a time; but `first` whatever is wanted soonest. A job may
+ * return others, to be done next. Returns how to stop.
+ */
+export function prepare(all: Kit[], first: (() => unknown)[] = []) {
+  const jobs = [
+    ...first,
+    ...all.flatMap((kit) =>
+      Object.keys(kit.make).map((name) => (): unknown => part(kit, name)),
+    ),
+    // Then all of it as each face has it, from the parts there are by now.
+    ...all.map(
+      (kit) => (): unknown =>
+        kit.faces.flatMap((_, face) =>
+          [...kit.parts.keys()]
+            .filter((name) => !UNFACED.has(name))
+            .map((name) => () => partOf(kit, name, face)),
+        ),
+    ),
+  ];
+  // In a busy scene there may be no idle time at all: then a little is taken,
+  // and less often once what is wanted soonest is done.
+  const rest = jobs.length - first.length;
+  const later = (f: () => void): number =>
+    window.requestIdleCallback
+      ? window.requestIdleCallback(f, {
+          timeout: jobs.length > rest ? 30 : 200,
+        })
+      : window.setTimeout(f, jobs.length > rest ? 16 : 100);
+  const never =
+    window.cancelIdleCallback?.bind(window) ?? window.clearTimeout.bind(window);
+  let next = 0;
+  const step = () => {
+    const end = performance.now() + SLICE;
+    do {
+      const more = jobs.shift()?.();
+      if (Array.isArray(more)) jobs.unshift(...more);
+    } while (jobs.length && performance.now() < end);
+    if (jobs.length) next = later(step);
+  };
+  next = later(step);
+  return () => never(next);
+}
+
+/** What is the same whatever the face. */
+const UNFACED = new Set(["cloak", "veil"]);
+
+/** A part as someone with a certain face has it. */
+function partOf(kit: Kit, name: string, face: number): BufferGeometry | null {
+  const f = kit.faces[face];
+  if (!face || !f) return part(kit, name);
+  const key = `${name}:${face}`;
+  let g = kit.faced.get(key) ?? null;
+  if (g) return g;
+  if (name === "limbs") {
+    // The same skin as the whole body's, less what is under the clothes.
+    const whole = partOf(kit, BODY, face);
+    const index = part(kit, name)?.index;
+    if (!whole || !index) return whole;
+    g = new BufferGeometry();
+    for (const [n, a] of Object.entries(whole.attributes)) g.setAttribute(n, a);
+    g.setIndex(index);
+  } else {
+    const bare = part(kit, name);
+    if (!bare) return null;
+    g = bend(bare, faceWarp(f, kit.marks, kit.head.at, kit.head.scale));
+  }
+  kit.faced.set(key, g);
+  return g;
+}
+
+/**
+ * Clips for a body of another size than the man they were made for: it keeps
+ * its own bone lengths, with his hip movements scaled to its height. In a
+ * long skirt (`skirted`, at rest) the steps are shorter and the feet kept low.
+ */
+function fitted(clips: AnimationClip[], ratio: number, skirted?: Object3D) {
+  return clips.map((clip) => {
+    const c = clip.clone();
+    c.tracks = c.tracks.filter(
+      (t) => t.name.endsWith(".quaternion") || t.name === "pelvis.position",
+    );
+    for (const t of c.tracks) {
+      if (t.name !== "pelvis.position") continue;
+      for (let i = 0; i < t.values.length; i++) t.values[i] *= ratio;
+    }
+    if (skirted && /^(Walk|Jog_Fwd|Sprint)_Loop$/.test(c.name))
+      for (const t of c.tracks) {
+        const [, name] =
+          /^((?:thigh|calf|foot)_[lr])\.quaternion$/.exec(t.name) ?? [];
+        const rest = name && skirted.getObjectByName(name)?.quaternion;
+        if (!rest) continue;
+        const share = name.startsWith("thigh")
+          ? 0.12
+          : c.name === "Walk_Loop"
+            ? 0.42
+            : 0.55;
+        const q = new Quaternion();
+        for (let i = 0; i < t.values.length; i += 4)
+          q.fromArray(t.values, i).slerp(rest, share).toArray(t.values, i);
+      }
+    return c;
+  });
+}
+
+/**
+ * A kit from a loaded body file, which is left as it is. The woman's file has
+ * no clips: she plays the man's (`clips`).
  */
 export function kitFor(scene: Object3D, sex: Sex, clips: AnimationClip[]) {
   let kit = kits.get(scene);
   if (kit) return kit;
-  const body = bodyOf(scene);
-  let own = clips;
-  if (sex === "female") {
-    const ratio = hipHeight(scene) / (manHips ?? hipHeight(scene));
-    own = clips.map((clip) => {
-      const c = clip.clone();
-      c.tracks = c.tracks.filter(
-        (t) => t.name.endsWith(".quaternion") || t.name === "pelvis.position",
-      );
-      for (const t of c.tracks) {
-        if (t.name !== "pelvis.position") continue;
-        for (let i = 0; i < t.values.length; i++) t.values[i] *= ratio;
-      }
-      return c;
-    });
-  } else {
-    manHips = hipHeight(scene);
-  }
-  kit = { sex, scene, clips: own, tunic: body ? tailor(body, sex) : null };
+  const own = clone(scene) as Object3D;
+  settle(own);
+  const hips = hipHeight(own);
+  if (sex === "male") manHips = hips;
+  kit = kitOf(
+    own,
+    sex,
+    sex === "male" ? clips : fitted(clips, hips / (manHips ?? hips), own),
+    false,
+  );
   kits.set(scene, kit);
   return kit;
 }
 
-/** The man's pelvis height at rest, for scaling his clips to the woman. */
+/**
+ * Children's, made from the woman's file (child.ts), with the hair of both.
+ * Theirs is a boy's kit as far as the tailor goes: a short belted tunic.
+ */
+export function childKit(woman: Object3D, man: Kit, clips: AnimationClip[]) {
+  let kit = childKits.get(woman);
+  if (kit) return kit;
+  const own = clone(woman) as Object3D;
+  settle(own);
+  makeChild(own);
+  const hips = hipHeight(own);
+  const mine = kitOf(
+    own,
+    "male",
+    fitted(clips, hips / (manHips ?? hips)),
+    true,
+  );
+  // The boys': the men's cuts, moved from his skull to theirs.
+  const skulls = () => {
+    const his = part(man, BODY);
+    const theirs = part(mine, BODY);
+    return his && theirs
+      ? ([skullOf(his, man.head), skullOf(theirs, mine.head)] as const)
+      : null;
+  };
+  let both: ReturnType<typeof skulls> | undefined;
+  for (const name of [
+    "Hair_SimpleParted",
+    "Hair_Buzzed",
+    "Hair_Forward",
+    "Hair_Shaggy",
+  ])
+    mine.make[name] = () => {
+      const g = part(man, name);
+      if (both === undefined) both = skulls();
+      return g && both && refit(g, man.head, both[0], mine.head, both[1]);
+    };
+  kit = mine;
+  childKits.set(woman, kit);
+  return kit;
+}
+
+/** The man's pelvis height at rest, for scaling his clips to the others. */
 let manHips: number | null = null;
 
 const v = new Vector3();
@@ -341,13 +490,72 @@ export type Look = {
   cloth: Color;
   /** 0..5, light to dark (SKIN_TONES). */
   skin: number;
+  /** Which of the kit's faces (faces.ts); the first, if unsaid. */
+  face?: number;
+  /** An eye colour, if not brown. */
+  eyes?: Color;
   /** A name from HAIRS. */
   hair: string;
   hairColor: string;
-  beard: boolean;
+  /** Short, or 2 for a long one. */
+  beard: boolean | 2;
+  /** Beard showing through the skin, and years, 0..1. */
+  stubble?: number;
+  age?: number;
   /** No tunic: just the loincloth (a gladiator in training). */
   bare?: boolean;
+  /** How the clothes are trimmed, and in what colour: striped in red, if unsaid. */
+  trim?: Trim;
+  dye?: Color;
+  belt?: Color;
+  /** A cloak of this colour. */
+  cloak?: Color;
+  /** The cloak drawn up over the head (a woman's). */
+  veil?: boolean;
+  /** Sandals, if unsaid. */
+  shoes?: Shoes;
 };
+
+/**
+ * The same clothes for someone lying back: their skirts go with the legs all
+ * the way, where on foot they hang from the hips.
+ */
+export function lying(kit: Kit, g: BufferGeometry) {
+  const out = g.clone();
+  const { position, skinIndex, skinWeight } = out.attributes;
+  const [hip, knee] = kit.legs.at;
+  const [thighL, calfL, , thighR, calfR] = kit.legs.bones;
+  const pelvis = kit.bones.indexOf("pelvis");
+  const ramp = (a: number, b: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    const leg = ramp(hip.y + 0.06, hip.y - 0.1, y);
+    if (leg <= 0) continue;
+    const left = ramp(-0.09, 0.09, position.getX(i));
+    if (leg < 1) {
+      skinIndex.setXYZW(i, pelvis, thighL, thighR, 0);
+      skinWeight.setXYZW(i, 1 - leg, leg * left, leg * (1 - left), 0);
+      continue;
+    }
+    const low = ramp(knee.y + 0.08, knee.y - 0.08, y);
+    skinIndex.setXYZW(i, thighL, calfL, thighR, calfR);
+    skinWeight.setXYZW(
+      i,
+      left * (1 - low),
+      left * low,
+      (1 - left) * (1 - low),
+      (1 - left) * low,
+    );
+  }
+  return out;
+}
+
+/** How far the arms are drawn in, as a share of height (see cloth.ts). */
+const slimOf = (kit: Kit) =>
+  kit.child ? 0.0015 : kit.sex === "male" ? 0.0085 : 0.003;
 
 const cache = new Map<string, Material>();
 function shared<T extends Material>(key: string, make: () => T) {
@@ -359,6 +567,9 @@ function shared<T extends Material>(key: string, make: () => T) {
   return m;
 }
 
+/** What is put on a body, each a mesh of its own on the body's bones. */
+const WORN = ["tunic", "cloak", "veil", "hair", "beard"] as const;
+
 /**
  * A new copy of the kit's body, dressed. Its materials are shared with every
  * other body that looks alike, so don't change them; nor dispose them.
@@ -366,78 +577,120 @@ function shared<T extends Material>(key: string, make: () => T) {
 export function dress(kit: Kit, look: Look, shadows = true) {
   const model = clone(kit.scene) as Object3D;
   const body = bodyOf(model);
-  model.traverse((o) => {
-    const m = o as Mesh;
-    if (!m.isMesh) return;
+  for (const m of skinned(model)) {
     m.userData.bare = m.material;
     // Eyes and brows are too small to cast a shadow worth its cost.
-    m.castShadow = shadows && (m === body || m.name.startsWith("Hair_"));
+    m.castShadow = shadows && m === body;
     m.receiveShadow = true;
-  });
-  if (body && kit.tunic) {
-    const tunic = new SkinnedMesh(kit.tunic, body.material);
-    tunic.name = "tunic";
-    tunic.bind(body.skeleton, body.bindMatrix);
-    tunic.castShadow = shadows;
-    tunic.receiveShadow = true;
-    body.parent?.add(tunic);
+    // One skeleton for all of it, so its bones are worked out only once.
+    if (body && m !== body) m.bind(body.skeleton, body.bindMatrix);
+  }
+  for (const name of WORN) {
+    if (!body) break;
+    const worn = new SkinnedMesh(body.geometry, body.material);
+    worn.name = name;
+    worn.bind(body.skeleton, body.bindMatrix);
+    worn.castShadow = shadows;
+    worn.receiveShadow = true;
+    body.parent?.add(worn);
   }
   model.userData.body = body;
+  model.userData.kit = kit;
   restyle(model, look);
   return model;
 }
 
-/** Change how a body from `dress` looks: its skin, hair and clothes. */
+/** Change how a body from `dress` looks: its skin, face, hair and clothes. */
 export function restyle(model: Object3D, look: Look) {
   const body = model.userData.body as SkinnedMesh | null;
-  const hairs = [look.hair, look.beard ? BEARD : ""];
-  model.traverse((o) => {
-    const m = o as Mesh;
-    if (!m.isMesh) return;
+  const kit = model.userData.kit as Kit;
+  const face = look.face ?? 0;
+  const put = (m: Mesh, g: BufferGeometry | null, on = true) => {
+    m.visible = on && !!g;
+    if (g) m.geometry = g;
+    return m.visible;
+  };
+  const tinted = (bare: MeshStandardMaterial, painted: boolean) =>
+    shared(`hair:${bare.uuid}:${look.hairColor}:${painted}`, () => {
+      const c = bare.clone();
+      c.color.set(look.hairColor);
+      c.vertexColors = painted;
+      return c;
+    });
+  const woven = (cloth: Color, legs?: Legs) => {
+    const trim = look.trim ?? (kit.sex === "male" ? "stripes" : "plain");
+    const dye = look.dye ?? CLAVUS;
+    const belt = look.belt ?? BELT;
+    return shared(
+      `cloth:${legs ? kit.sex : ""}:${cloth.getHexString()}:${trim}:${dye.getHexString()}:${belt.getHexString()}`,
+      () => garment(cloth, trim, dye, belt, legs),
+    );
+  };
+  for (const m of skinned(model)) {
     const bare = m.userData.bare as MeshStandardMaterial | undefined;
-    if (m.name === "tunic") {
-      m.visible = !look.bare;
-      const hex = look.cloth.getHexString();
+    if (m === body && bare) {
+      put(m, partOf(kit, look.bare ? BODY : "limbs", face));
+      const shoes = look.shoes ?? "sandals";
+      const wear = {
+        stubble: look.stubble ?? 0,
+        age: look.age ?? 0,
+        flush: kit.child ? 1 : 0,
+      };
       m.material = shared(
-        `cloth:${hex}`,
-        () =>
-          new MeshStandardMaterial({
-            color: look.cloth,
-            vertexColors: true,
-            roughness: 0.95,
-            side: DoubleSide,
-          }),
+        `skin:${bare.uuid}:${look.skin}:${shoes}:${kit.child}:${wear.stubble}:${wear.age}`,
+        () => {
+          const tone = new Color(SKIN_TONES[look.skin] ?? SKIN_TONES[1]);
+          const tint = new Color(
+            tone.r / BASE_TONE.r,
+            tone.g / BASE_TONE.g,
+            tone.b / BASE_TONE.b,
+          );
+          return skin(
+            bare,
+            tint,
+            shoes,
+            slimOf(kit),
+            kit.measure,
+            kit.head,
+            wear,
+          );
+        },
       );
-    } else if (!bare) {
-      return;
-    } else if (m.name.startsWith("Hair_") || bare.name.startsWith("MI_Hair")) {
-      // Hairstyles, and the brows, which share the hair's material.
-      if (m.name.startsWith("Hair_")) m.visible = hairs.includes(m.name);
-      m.material = shared(`hair:${bare.uuid}:${look.hairColor}`, () => {
-        const c = bare.clone();
-        c.color.set(look.hairColor);
-        return c;
-      });
-    } else if (m === body) {
-      m.material = shared(`skin:${bare.uuid}:${look.skin}`, () => {
-        const c = bare.clone();
-        const tone = new Color(SKIN_TONES[look.skin] ?? SKIN_TONES[1]);
-        c.color.setRGB(
-          tone.r / BASE_TONE.r,
-          tone.g / BASE_TONE.g,
-          tone.b / BASE_TONE.b,
+    } else if (m.name === "tunic") {
+      if (put(m, kit.tunic, !look.bare))
+        m.material = woven(
+          look.cloth,
+          kit.sex === "female" ? kit.legs : undefined,
         );
-        return c;
-      });
+    } else if (m.name === "cloak" || m.name === "veil") {
+      const { cloak } = look;
+      const on = !look.bare && !!cloak && (m.name === "cloak" || !!look.veil);
+      if (!on) m.visible = false;
+      else if (put(m, part(kit, m.name)))
+        m.material = woven(cloak, m.name === "cloak" ? kit.legs : undefined);
+    } else if (m.name === "hair" || m.name === "beard") {
+      let name = m.name === "hair" ? look.hair : BEARDS[Number(look.beard)];
+      if (m.name === "hair") {
+        if (look.veil && look.cloak) name = "Hair_Plain";
+        else if (name && !part(kit, name)) name = HAIRS[kit.sex][0];
+      }
+      if (!put(m, name ? partOf(kit, name, face) : null) || !kit.mane) continue;
+      m.material = GROWN.has(name)
+        ? shared(`locks:${look.hairColor}`, () => locks(look.hairColor))
+        : tinted(kit.mane, !!m.geometry.attributes.color);
+    } else if (bare) {
+      put(m, partOf(kit, m.name, face));
+      const { eyes: iris } = look;
+      // The brows share the hair's texture.
+      if (bare.name.startsWith("MI_Hair")) m.material = tinted(bare, false);
+      else
+        m.material = iris
+          ? shared(`eyes:${bare.uuid}:${iris.getHexString()}`, () =>
+              eyes(bare, iris),
+            )
+          : bare;
     }
-  });
-}
-
-/** The height of the head bone at rest, for sizing one body against another. */
-export function headHeight(kit: Kit) {
-  kit.scene.updateMatrixWorld(true);
-  const head = kit.scene.getObjectByName("Head");
-  return head ? head.getWorldPosition(v).y : 1.6;
+  }
 }
 
 /** Set whether a dressed body's meshes are culled by the camera's view. */

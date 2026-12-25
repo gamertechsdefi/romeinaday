@@ -9,6 +9,7 @@ import {
 } from "react";
 import { DUEL } from "../arena/duel";
 import { CRIME, useCrime } from "../crime/state";
+import { useHomePanel } from "../homes/state";
 import { lifeActions, useLife } from "../life/store";
 import { usePlay } from "../play/state";
 import { type HorseState, useHorse } from "../ride/horse";
@@ -162,7 +163,35 @@ export default function TouchControls() {
   const talking = useGuide((g) => g.open);
   const mode = usePlay((s) => s.mode);
   const afloat = usePlay((s) => s.afloat);
-  if (!ready || sheet || talking || mode === "table") return null;
+  const aloft = usePlay((s) => s.aloft);
+  const indoors = useHomePanel();
+  if (!ready || sheet || talking || mode === "table" || indoors) return null;
+
+  if (aloft)
+    return (
+      <Controls>
+        <div className="flex flex-col gap-3 short:flex-row-reverse">
+          {([1, -1] as const).map((way) => (
+            <button
+              key={way}
+              type="button"
+              aria-label={
+                way > 0 ? "Rise: keep it pressed" : "Come down: keep it pressed"
+              }
+              className={`${round} size-20 border-[var(--card)] text-sm text-[var(--card)] ${way > 0 ? "bg-[rgba(181,83,44,0.92)]" : "bg-[rgba(47,84,112,0.92)]"}`}
+              {...hold((on) => {
+                INPUT.lift = on ? way : 0;
+              })}
+            >
+              {way > 0 ? "UP" : "DOWN"}
+              <span className="font-sans text-[0.6rem] font-normal opacity-85">
+                {way > 0 ? "burner" : "vent"}
+              </span>
+            </button>
+          ))}
+        </div>
+      </Controls>
+    );
 
   if (mode === "drive")
     return (

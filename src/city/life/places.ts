@@ -14,6 +14,7 @@ import {
   type Building,
   generateDistricts,
 } from "../districts/generateDistricts";
+import { homeDoor, prayerDoor } from "../homes/plan";
 import { allAgents } from "../people/agents";
 import { QUAY, QUAY_INNER, QUAY_OUTER } from "../people/quay";
 import { groundAt } from "../world/heightfield";
@@ -279,6 +280,32 @@ export function lifePlaces(): Place[] {
     yaw: faceTo(sx, sz, bx, bz),
     radius: 0,
   });
+
+  // New Street: their own door, and the houses of prayer. Only to find the
+  // way there: what one does inside goes by the room (homes/plan.ts).
+  places.push(
+    {
+      id: "home",
+      kind: "house",
+      name: "Your home",
+      ...homeDoor(),
+      radius: 0,
+    },
+    {
+      id: "church",
+      kind: "church",
+      name: "The church",
+      ...prayerDoor("church"),
+      radius: 0,
+    },
+    {
+      id: "mosque",
+      kind: "mosque",
+      name: "The mosque",
+      ...prayerDoor("mosque"),
+      radius: 0,
+    },
+  );
 
   // An insula with rooms to let, and a bakery, in the streets behind.
   const { buildings } = generateDistricts();

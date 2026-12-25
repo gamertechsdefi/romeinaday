@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import { type VenueId, venueBy, venueIn } from "../src/city/arena/venues";
 import { floorHint } from "../src/city/artifact/plan";
+import { AIR_SPEED } from "../src/city/balloon/place";
 import { inBaths, MENDS, poolAt } from "../src/city/baths/plan";
 import { inCircus, outsideCircus } from "../src/city/circus/place";
 import {
@@ -60,6 +61,7 @@ import {
 } from "../src/city/crime/rules";
 import { CELL_REACH, cellSpot, freeSpot } from "../src/city/crime/station";
 import { FULL, howMany, NO_FISH, withFish } from "../src/city/fish/rules";
+import { homeStart, inHome } from "../src/city/homes/plan";
 import { worldTime } from "../src/city/life/clock";
 import { contextAt } from "../src/city/life/context";
 import {
@@ -138,6 +140,8 @@ type Sock = Socket<ClientToServer, ServerToClient>;
 const MAX_SPEED = 9;
 /** And than any horse, for those who have one. */
 const MAX_RIDE = 15;
+/** And than the balloon, with the wind behind it. */
+const MAX_AIR = AIR_SPEED * 1.3;
 const SLACK = 4;
 /** After the server moves a player, how long their old position is ignored. */
 const BRAWLS: Brawl[] = ["hit", "kill", "hurt", "watch", "guard", "fell"];
@@ -253,6 +257,8 @@ function readCharacter(c: unknown): Character | null {
   if (name.length < 2 || !origin) return null;
   if (ch.sex !== "male" && ch.sex !== "female") return null;
   if (!Number.isInteger(ch.skin) || ch.skin < 0 || ch.skin > 5) return null;
+  const face = ch.face ?? 0;
+  if (!Number.isInteger(face) || face < 0 || face > 9) return null;
   if (typeof ch.hair !== "string" || !/^Hair_[A-Za-z]{1,20}$/.test(ch.hair))
     return null;
   if (
@@ -264,6 +270,7 @@ function readCharacter(c: unknown): Character | null {
     name,
     sex: ch.sex,
     skin: ch.skin,
+    face,
     hair: ch.hair,
     hairColor: ch.hairColor,
     origin,
@@ -326,6 +333,7 @@ export function startGame(
       look: {
         sex: c?.sex ?? "male",
         skin: c?.skin ?? 1,
+        face: c?.face ?? 0,
         hair: c?.hair ?? "Hair_SimpleParted",
         hairColor: c?.hairColor ?? "#2b1d14",
       },
@@ -455,11 +463,13 @@ export function startGame(
     for (const inst of instances) {
       for (const p of inst.players) {
         if (!p.life) continue;
+        const own = p.asleep && inHome(p.pos.x, p.pos.z);
         const room = p.life.room ? placeById(p.life.room.id) : null;
         const { life, summary } = endDay(p.life, {
           day,
           firstHour: FIRST_HOUR,
           home: p.asleep,
+          own,
         });
         settled(p);
         setLife(p, life);
@@ -469,7 +479,10 @@ export function startGame(
           p.socket.emit("asleep", false);
         }
         // Nights in the cells are spent in the cells.
-        if (room && life.room && life.jail <= Date.now())
+        if (life.jail > Date.now()) continue;
+        // Up beside their own bed; or at the door of the room they rent.
+        if (own) teleport(p, homeStart());
+        else if (room && life.room && !p.sport.air?.on)
           teleport(p, { x: room.x, z: room.z, yaw: room.yaw + Math.PI });
       }
     }
@@ -480,9 +493,13 @@ export function startGame(
     const t = now();
     if (life.day >= t.day)
       return { life: { ...life, hour: t.hour }, summary: null };
-    // Slept at home if the rent was paid for the night.
-    const home = !!life.room && life.room.until > t.day - 1;
-    const woke = endDay(life, { day: t.day - 1, firstHour: t.hour, home });
+    // Everyone has a home to have slept in.
+    const woke = endDay(life, {
+      day: t.day - 1,
+      firstHour: t.hour,
+      home: true,
+      own: true,
+    });
     return { life: { ...woke.life, hour: t.hour }, summary: woke.summary };
   }
 
@@ -509,7 +526,10 @@ export function startGame(
    * the browser alone: the server sends only how many are watching.
    */
   function gate(p: Player, inst: Instance) {
-    const inside = venueIn(p.pos.x, p.pos.z)?.id ?? null;
+    // Passing over in the balloon is not going in.
+    const inside = p.sport.air?.on
+      ? null
+      : (venueIn(p.pos.x, p.pos.z)?.id ?? null);
     if (inside === p.watching) return;
     p.watching = inside;
     if (inside) {
@@ -929,13 +949,7 @@ export function startGame(
   /** `o` lies dead a moment, their hands empty, and wakes at home. */
   function die(o: Player, by: string, sum: number, bread: number) {
     if (!o.life) return;
-    const home = o.life.room ? placeById(o.life.room.id) : null;
-    const start = home ?? placeById("start");
-    const at = {
-      x: start?.x ?? 0,
-      z: start?.z ?? 0,
-      yaw: (start?.yaw ?? 0) + (home ? Math.PI : 0),
-    };
+    const at = homeStart();
     settled(o);
     setLife(o, {
       ...o.life,
@@ -1043,7 +1057,11 @@ export function startGame(
     const f = o.fought.get(p.account);
     if (f && t - f.at < FAIR_S * 1000) return null;
     if (o.pos.flags & FLAG.riding) return "You can't reach, up on that horse";
-    if (floorHint(p.pos.x, p.pos.z) !== undefined) return "Not in here";
+    if (
+      floorHint(p.pos.x, p.pos.z) !== undefined ||
+      floorHint(o.pos.x, o.pos.z) !== undefined
+    )
+      return "Not in here";
     if (o.life.totals.days < 1) return "They are new in Rome: let them be";
     if (t - o.movedAt > AWAY_MS) return "They are lost in thought: let them be";
     if (
@@ -1119,7 +1137,8 @@ export function startGame(
       for (const inst of instances) {
         for (const p of inst.players) {
           if (!p.life) continue;
-          p.life = tick(p.life, hours, t.hour, p.asleep);
+          const own = p.asleep && inHome(p.pos.x, p.pos.z);
+          p.life = tick(p.life, hours, t.hour, p.asleep, own);
           cool(p, stamp);
           if (p.bleeds > 0) bleed(p, stamp);
           else if (p.life.jail > 0 && stamp >= p.life.jail) release(p);
@@ -1392,10 +1411,8 @@ export function startGame(
       // Asked twice at once: the first one stands.
       if (p.life)
         return reply({ ok: false, reason: "You already have a life" });
-      const start = placeById("start");
-      const at = start
-        ? { x: start.x, z: start.z, yaw: start.yaw }
-        : { x: 0, z: 0, yaw: 0 };
+      const { x, z, yaw } = homeStart();
+      const at = { x, z, yaw };
       const t = now();
       p.lifeId = randomUUID();
       p.savedEntry = 0;
@@ -1423,10 +1440,7 @@ export function startGame(
       p.instance = inst;
       socket.join(`i:${inst.id}`);
       socket.join(`s:${inst.id}`);
-      const at =
-        caught.summary && p.life.room && !p.life.jail
-          ? placeById(p.life.room.id)
-          : null;
+      const at = caught.summary && !p.life.jail ? homeStart() : null;
       // Left under a roof, or on the track: begin again by its door.
       const was = p.life.at;
       const by = at ?? outOf(was.x, was.z) ?? was;
@@ -1511,7 +1525,11 @@ export function startGame(
           const at = venueBy(p.pos.x, p.pos.z);
           return at !== null && at === venueBy(m.x, m.z);
         };
-        const most = p.life?.horse ? MAX_RIDE : MAX_SPEED;
+        const most = p.sport.air?.on
+          ? MAX_AIR
+          : p.life?.horse
+            ? MAX_RIDE
+            : MAX_SPEED;
         if (far > most * dt + SLACK && !shown()) {
           // Too far too fast: back to where they were.
           teleport(p, p.pos);
@@ -1521,7 +1539,10 @@ export function startGame(
       let flags = m.flags & 0xff;
       const boating =
         (flags & FLAG.riding) !== 0 && (flags & FLAG.sitting) !== 0;
-      if (boating) {
+      if (boating && flags & FLAG.airborne) {
+        // In the balloon: told apart from a boat by being off the ground.
+        if (!p.sport.air?.on) flags &= ~(FLAG.riding | FLAG.sitting);
+      } else if (boating) {
         if (!p.life?.boat) flags &= ~(FLAG.riding | FLAG.sitting);
       } else if (!p.life || !canRide(p.life)) flags &= ~FLAG.riding;
       flags &= ~FLAG.wanted;

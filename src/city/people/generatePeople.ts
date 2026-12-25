@@ -23,7 +23,12 @@ import { CELL } from "../districts/generateDistricts";
 import { circusRow } from "../landmarks/circusPlan";
 import { PALI as LUDUS_PALI, SAND as LUDUS_SAND } from "../landmarks/ludusPlan";
 import { hashCell, mulberry32, type Pt, toWorld } from "../lib/geo";
-import { hilliness, riverDistanceAt, smoothstep } from "../world/heightfield";
+import {
+  groundAt,
+  hilliness,
+  riverDistanceAt,
+  smoothstep,
+} from "../world/heightfield";
 import { distanceToWall, insideWalls } from "../world/wallPath";
 import { type Agent, GROUP, type Kind } from "./agents";
 import { CLOTH, FACTIONS, type RoleId, roleOf } from "./identity";
@@ -504,6 +509,8 @@ export function generatePeople() {
     ["matron", 5],
     ["child", 4],
   ];
+  // Its paving is one level slab, though the ground under it dips.
+  const square = groundAt(forum.x, forum.z);
   for (let i = 0; i < 520; i++) {
     const role = weighted(FORUM_ROLES, rng);
     const u = -145 + rng() * 100;
@@ -522,6 +529,7 @@ export function generatePeople() {
         : inFrame(forum, u2, v2),
       speed: still ? 0 : 0.45 + rng() * 0.6,
       group: GROUP.forum,
+      yMin: square,
       // Business is done in the morning; the courts rise at midday.
       start: busy ? 6.8 + rng() * 1.5 : 6.4 + rng(),
       end: busy ? 12 + rng() * 2.5 : 17 + rng() * 2,
@@ -539,6 +547,7 @@ export function generatePeople() {
       b: inFrame(forum, u + 40 + rng() * 100, v),
       speed: 0.9 + rng() * 0.5,
       group: GROUP.forum,
+      yMin: square,
       start,
       end,
       lift: 0.18,

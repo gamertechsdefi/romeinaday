@@ -33,11 +33,21 @@ import { serverNow } from "../net/presence";
 import { PLAYER } from "../walk/player";
 import { requestWarp } from "../walk/warp";
 
-export type Mode = "drive" | "fight" | "line" | "table" | null;
+export type Mode =
+  | "drive"
+  | "fight"
+  | "line"
+  | "table"
+  /** On New Street (homes/state.ts). */
+  | "sweep"
+  | "pray"
+  | null;
 export type Playing = {
   mode: Mode;
   /** In a boat (boat/boat.ts has the rest). */
   afloat: boolean;
+  /** Up in the balloon (balloon/flight.ts). */
+  aloft: boolean;
   /** How the last race or bout went, until it is put away. */
   drove: { seconds: number; place: number | null; prize: number } | null;
   fought: {
@@ -58,6 +68,7 @@ export type Playing = {
 const NONE: Playing = {
   mode: null,
   afloat: false,
+  aloft: false,
   drove: null,
   fought: null,
   bite: false,
@@ -82,6 +93,12 @@ export function usePlay<T>(pick: (s: Playing) => T): T {
     () => pick(state),
     () => pick(NONE),
   );
+}
+export function setMode(mode: "sweep" | "pray" | null) {
+  if (mode !== state.mode) set({ mode });
+}
+export function setAloft(aloft: boolean) {
+  if (aloft !== state.aloft) set({ aloft });
 }
 export function setAfloat(afloat: boolean) {
   if (afloat !== state.afloat) set({ afloat });

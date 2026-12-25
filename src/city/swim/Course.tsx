@@ -213,7 +213,8 @@ const face = (i: number, sex: Character["sex"]): Character => ({
   name: "Swimmer",
   sex,
   skin: [2, 1, 4, 3, 0][i % 5],
-  hair: sex === "male" ? "Hair_Buzzed" : "Hair_Buns",
+  face: i % 5,
+  hair: sex === "male" ? "Hair_Buzzed" : "Hair_Knot",
   hairColor: ["#2b1d14", "#4a2f1c", "#1d1512", "#6b4526", "#3a2416"][i % 5],
   origin: "",
 });

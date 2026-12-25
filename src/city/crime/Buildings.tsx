@@ -14,6 +14,7 @@ import {
   Vector3,
 } from "three";
 import { lifePlaces } from "../life/places";
+import { blockProp, type PropBox } from "../walk/blocks";
 import Citizen, { newPose } from "../walk/Citizen";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
@@ -79,7 +80,7 @@ const BLOCKS: Block[] = [
     ],
   ),
   // Benches with straw on them.
-  ...CELLS.map((x): Block => [WOOD, x, 0, BACK_Z + 0.55, 2.3, 0.42, 0.7]),
+  ...CELLS.map((x): Block => [WOOD, x, 0, BACK_Z + 0.55, 2.3, 0.42, 0.7, true]),
   ...CELLS.map((x): Block => [STRAW, x, 0.42, BACK_Z + 0.55, 2.1, 0.09, 0.6]),
   // The roof over cells and porch.
   [TILE, 0, H, MID, HALF_W * 2 + 1, 0.22, DEEP + 1],
@@ -208,6 +209,12 @@ function counter() {
   return g;
 }
 
+/** What of a counter is solid: the board, and the wall of goods behind it. */
+const COUNTER: PropBox[] = [
+  [0, -0.62, 2.4, 0.5, 0.95],
+  [0, -1.1, 2.4, 0.2, 2.2],
+];
+
 const DUTY_AT: [x: number, z: number, turn: number][] = [
   [-1.1, FRONT_Z + 0.75, 0],
   [2.9, FRONT_Z - 1.9, 0],
@@ -233,6 +240,7 @@ function OnDuty() {
                 name: "The watch",
                 sex: "male",
                 skin: i * 2 + 1,
+                face: i * 3 + 1,
                 hair: "Hair_Buzzed",
                 hairColor: "#2b1d14",
                 origin: "",
@@ -300,6 +308,7 @@ export default function Buildings({ walk }: { walk: Walk }) {
       else {
         s.obj.position.set(x, y, z);
         s.placed = true;
+        blockProp(walk, s.obj, COUNTER);
       }
     }
   });

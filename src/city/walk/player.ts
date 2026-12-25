@@ -16,6 +16,8 @@ export const PLAYER = {
   /** Where the camera looks from, and at. */
   eye: [0, 0, 0] as [number, number, number],
   look: [0, 0, 0] as [number, number, number],
+  /** Metres of air under them, in the balloon; 0 otherwise. */
+  aloft: 0,
   /** Whether the player has walked at all this visit. */
   placed: false,
   /**

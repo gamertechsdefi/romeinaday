@@ -4,6 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { type RefObject, useMemo } from "react";
 import { Vector3 } from "three";
 import { PLACES } from "../data/places";
+import { PLAYER } from "../walk/player";
 import { groundAt } from "./heightfield";
 
 type Props = {
@@ -80,7 +81,9 @@ export default function LabelProjector({ layerRef }: Props) {
 
       const v = scratch.copy(a.world).project(camera);
       a.distance = camera.position.distanceTo(a.world);
-      a.fade = Math.min(1, Math.max(0, (a.distance - NEAR) / NEAR_FADE));
+      // From the balloon, which flies far lower than the sky view, sooner.
+      const near = PLAYER.aloft ? 220 : NEAR;
+      a.fade = Math.min(1, Math.max(0, (a.distance - near) / NEAR_FADE));
       a.visible =
         v.z < 1 &&
         Math.abs(v.x) < 1.1 &&

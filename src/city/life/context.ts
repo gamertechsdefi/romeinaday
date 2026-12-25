@@ -3,7 +3,14 @@
  * underfoot, the next basket the baker has ready. Worked out by the game
  * server from where it last saw the player (and by the browser, for hints).
  */
-import { type Basket, basketPay, type Context, type Life } from "./model";
+import { roomIn } from "../homes/plan";
+import {
+  type Basket,
+  basketPay,
+  type Context,
+  HOME_ID,
+  type Life,
+} from "./model";
 import { BAKEHOUSE, lifePlaces, placeAt, placeById } from "./places";
 
 /**
@@ -31,15 +38,17 @@ export function contextAt(
   time: { day: number; hour: number },
   wheatIndex: number,
 ): Context {
-  const place = placeAt(x, z);
+  // On New Street: their own home, or a house of prayer.
+  const room = roomIn(x, z);
+  const place = room ? null : placeAt(x, z);
   const kind = place && place.kind !== "start" ? place.kind : null;
   const home = kind === "insula" && life.room?.id === place?.id ? "home" : kind;
   return {
     day: time.day,
     hour: time.hour,
     wheatIndex,
-    place: home,
-    placeId: place?.id,
+    place: room ?? home,
+    placeId: room === "home" ? HOME_ID : place?.id,
     bakehouse: BAKEHOUSE,
     delivery: nextBasket(life),
   };

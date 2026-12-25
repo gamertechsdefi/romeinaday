@@ -15,6 +15,18 @@ export type Footprint = {
 
 export const FOOTPRINTS: Footprint[] = [
   {
+    // Not ancient: the balloon's landing ground, beside the museum (see
+    // balloon/). First, so that the museum's own terrace has the last word.
+    id: "balloon",
+    latin: "Campus Volantis",
+    english: "The balloon",
+    shape: "circle",
+    x: 444.6,
+    z: 80.4,
+    r: 12,
+    rot: 0.34,
+  },
+  {
     // Not ancient: the city's museum, where visits begin (see artifact/).
     id: "artifact",
     latin: "Artifact",
@@ -219,6 +231,20 @@ export const FOOTPRINTS: Footprint[] = [
     w: 200,
     d: 180,
     rot: 0,
+  },
+  {
+    // Not ancient: the players' street, with their homes, a church and a
+    // mosque (see homes/). Turned so that its +x end looks to Mecca, and the
+    // church's altar the other way, as in Constantine's own churches.
+    id: "vicus",
+    latin: "Vicus Novus",
+    english: "New Street",
+    shape: "rect",
+    x: 380,
+    z: -90,
+    w: 134,
+    d: 64,
+    rot: 0.56,
   },
 ];
 

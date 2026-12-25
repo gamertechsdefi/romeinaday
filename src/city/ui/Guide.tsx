@@ -5,10 +5,13 @@ import { inArena } from "../arena/place";
 import { RING } from "../arena/ring";
 import { goTo } from "../artifact/interact";
 import { floorHint } from "../artifact/plan";
+import { balloonNear } from "../balloon/state";
 import { inBaths } from "../baths/plan";
 import { inCircus } from "../circus/place";
 import { crimeNow, jailed, laidLow } from "../crime/state";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
+import { prayerAt, roomIn } from "../homes/plan";
+import { homeNow, showHome } from "../homes/state";
 import { objective } from "../life/objective";
 import { getLife, useLife } from "../life/store";
 import { playNow, usePlay } from "../play/state";
@@ -86,9 +89,22 @@ function toSee(): Answer {
 }
 
 function here(): Answer {
-  if (inBaths(PLAYER.x, PLAYER.z))
+  if (!PLAYER.aloft && inBaths(PLAYER.x, PLAYER.z))
     return {
       text: "My baths. Begin in the cold water, go on to the warm and finish in the hot, and stay in each for a while: it rests you and mends you, and after all three you will feel like new.",
+    };
+  const room = roomIn(PLAYER.x, PLAYER.z);
+  if (room === "home") return home();
+  if (room)
+    return {
+      text:
+        room === "church"
+          ? "A church, after Constantine's own: the altar at the end, light from above. Find a place between the benches, and kneel."
+          : "A mosque, which my city would wait three hundred years and more for. Rome is open to everyone now. Wash at the fountain, find a line on the carpet, and pray toward Mecca with the others.",
+    };
+  if (PLAYER.aloft)
+    return {
+      text: "Rome, all of it, and me not in the picture! Hold Space to rise and Shift to come down; on a phone, UP and DOWN. The names of the hills are written below you.",
     };
   if (floorHint(PLAYER.x, PLAYER.z) !== undefined)
     return {
@@ -106,17 +122,42 @@ function here(): Answer {
   };
 }
 
+/** Any of the city's stops (life/travel.ts). */
+const take = (label: string, id: string): Deed[] =>
+  free() ? [{ label, run: () => goTo(id) }] : [];
+
+const home = (): Answer => {
+  const inside = roomIn(PLAYER.x, PLAYER.z) === "home";
+  return {
+    text: "Your home is on New Street, the middle house, across from the great banner. Sweep it, eat at your table, sleep in your own bed. Buy lamps, a brazier, a proper couch; and when you have the silver, have the walls painted and the floor laid in mosaic. The better the room, the less a day wears you out.",
+    deeds: inside
+      ? [{ label: "Furnish it", run: () => showHome(true) }]
+      : take("Take me home", "home"),
+  };
+};
+const flight = (): Answer => ({
+  text: "Beside the museum, tied to its stage. It is fourteen centuries early, but I like the view. Climb in and hold Space to rise, Shift to come down, and steer as you walk. Set it down gently anywhere dry, or let it take you back.",
+  deeds: take("Take me to the balloon", "balloon"),
+});
+const worship = (): Answer => ({
+  text: "On New Street, both of them: the church at one end, the mosque at the other, each open all day to anyone who comes in peace.",
+  deeds: [
+    ...take("To the church", "church"),
+    ...take("To the mosque", "mosque"),
+  ],
+});
+
 function living(): Answer {
   const { life, living: on, status } = getLife();
   if (life && on) {
     const now = objective(life, getCity().hour, PLAYER.x, PLAYER.z);
     return {
-      text: `Just now: ${now.text.charAt(0).toLowerCase()}${now.text.slice(1)}. Porters carry sacks at the Emporium, and the baker pays for deliveries. Eat, rent a room, and keep what you save in the strongbox there, where no thief can reach it.`,
+      text: `Just now: ${now.text.charAt(0).toLowerCase()}${now.text.slice(1)}. Porters carry sacks at the Emporium, and the baker pays for deliveries. Eat, sleep at home, and keep what you save in the strongbox there, where no thief can reach it.`,
     };
   }
   if (status === "online")
     return {
-      text: "You are my guest, free to look at everything. To earn your own denarii, rent a room and be somebody, begin a life in the city.",
+      text: "You are my guest, free to look at everything. To work for your denarii and be somebody, begin a life in the city.",
       deeds: [{ label: "Begin a life", run: () => city.showLanding(true) }],
     };
   return {
@@ -157,10 +198,6 @@ const swimming = (): Answer => ({
     : [],
 });
 
-/** Any of the city's stops (life/travel.ts). */
-const take = (label: string, id: string): Deed[] =>
-  free() ? [{ label, run: () => goTo(id) }] : [];
-
 const playing = (): Answer => ({
   text: "Whatever you have the nerve for. Drive four horses in the Circus. Train at the gladiators' school, then fight in the Colosseum. Throw dice in a tavern, fish from the quay, take a skiff out on the river, or soak in my baths until you are new again.",
   deeds: [
@@ -180,6 +217,9 @@ const who = (): Answer => ({
 const TOPICS: { ask: string; answer: () => Answer }[] = [
   { ask: "What should I see?", answer: toSee },
   { ask: "What is this place?", answer: here },
+  { ask: "What about my home?", answer: home },
+  { ask: "Can I see Rome from above?", answer: flight },
+  { ask: "Where can I pray?", answer: worship },
   { ask: "What can I play at?", answer: playing },
   { ask: "When are the games?", answer: games },
   { ask: "Where can I swim?", answer: swimming },
@@ -275,6 +315,26 @@ const TIPS: (Tip & { when: () => boolean })[] = [
     when: () => crimeNow().stars === 0,
   },
   {
+    id: "home",
+    text: "Your own house! It wants sweeping: stand in the dust and press E. Your table and your bed are here, and R buys what is missing.",
+    when: () => roomIn(PLAYER.x, PLAYER.z) === "home" && homeNow().dust > 0,
+  },
+  {
+    id: "balloon",
+    text: "Climb in! It rises while you hold Space, and all of Rome will be under you.",
+    when: () => balloonNear(),
+  },
+  {
+    id: "aloft",
+    text: "Hold Space, or UP, to rise; Shift, or DOWN, to come down. Steer as you walk, and scroll to stand nearer or farther off.",
+    when: () => PLAYER.aloft > 0,
+  },
+  {
+    id: "worship",
+    text: "Peace to this house. Come in as far as you like, and press E to pray.",
+    when: () => prayerAt(PLAYER.x, PLAYER.z) !== null,
+  },
+  {
     id: "drive",
     text: "The inside is the short way round, but not at full gallop. Whip them on the straights, and hold them in before each bend.",
     when: () => playNow().mode === "drive",
@@ -287,7 +347,7 @@ const TIPS: (Tip & { when: () => boolean })[] = [
   {
     id: "school",
     text: "My gladiators train here. Beat the trainer once, and the Colosseum's sand is open to you.",
-    when: () => RING.school.on(PLAYER.x, PLAYER.z),
+    when: () => !PLAYER.aloft && RING.school.on(PLAYER.x, PLAYER.z),
   },
   {
     id: "baths",
@@ -307,12 +367,12 @@ const TIPS: (Tip & { when: () => boolean })[] = [
   {
     id: "colosseum",
     text: "Take a seat: my box is straight across. “Watch from close by” takes you down to the sand.",
-    when: () => inArena(PLAYER.x, PLAYER.z),
+    when: () => !PLAYER.aloft && inArena(PLAYER.x, PLAYER.z),
   },
   {
     id: "circus",
     text: "Find a seat by my box at the finish. When I let the cloth fall, they run.",
-    when: () => inCircus(PLAYER.x, PLAYER.z),
+    when: () => !PLAYER.aloft && inCircus(PLAYER.x, PLAYER.z),
   },
   {
     id: "breath",
@@ -322,7 +382,7 @@ const TIPS: (Tip & { when: () => boolean })[] = [
   {
     id: "race",
     text: "They race here, over to the red floats and back. When the cloth drops, swim! First home wins 12 denarii.",
-    when: () => atStart(PLAYER.x, PLAYER.z),
+    when: () => !PLAYER.aloft && atStart(PLAYER.x, PLAYER.z),
   },
   {
     id: "swim",
@@ -334,6 +394,7 @@ const TIPS: (Tip & { when: () => boolean })[] = [
     text: "Follow the arrow, top left, to the nearest sight you haven't found yet.",
     when: () =>
       !getLife().living &&
+      !PLAYER.aloft &&
       !inArena(PLAYER.x, PLAYER.z) &&
       !inCircus(PLAYER.x, PLAYER.z) &&
       getCity().discovered.length < LANDMARKS.length &&

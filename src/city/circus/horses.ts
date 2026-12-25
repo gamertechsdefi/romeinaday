@@ -19,10 +19,16 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /** A ring of a limb: its middle (y, z), its half width and height, its tilt. */
-type Ring = [y: number, z: number, rx: number, ry: number, tilt?: number];
+export type Ring = [
+  y: number,
+  z: number,
+  rx: number,
+  ry: number,
+  tilt?: number,
+];
 
 /** A smooth skin over rings, darkened to `shade` (the coat's own is 1). */
-function loft(rings: Ring[], shade: number, x = 0, sides = 10) {
+export function loft(rings: Ring[], shade: number, x = 0, sides = 10) {
   const pos: number[] = [];
   const index: number[] = [];
   rings.forEach(([y, z, rx, ry, tilt = 0], i) => {

@@ -220,6 +220,8 @@ export function createWalk(
   );
 
   let radius = RADIUS;
+  /** Disposed of: nothing more to take out of it. */
+  let gone = false;
   /** Boxes that stop a body but not the camera. */
   const blocks = new Set<number>();
 
@@ -306,11 +308,18 @@ export function createWalk(
           }),
       );
       if (!wall) blocks.add(box.handle);
+      /** Take it away again. */
+      return () => {
+        if (gone) return;
+        blocks.delete(box.handle);
+        world.removeCollider(box, false);
+      };
     },
 
-    /** Carried along by something else: a chariot, a boat. */
-    carry(x: number, y: number, z: number, speed: number) {
-      stream(x, z, 2);
+    /** Carried along by something else: a chariot, a boat; or the balloon,
+     * so `high` that there is nothing to touch, and nothing need be built. */
+    carry(x: number, y: number, z: number, speed: number, high = false) {
+      if (!high) stream(x, z, 2);
       world.step();
       Object.assign(state, { x, y, z, speed, vy: 0, stepHold: 0 });
       state.grounded = true;
@@ -512,6 +521,7 @@ export function createWalk(
     },
 
     dispose() {
+      gone = true;
       world.free();
     },
   };

@@ -13,6 +13,7 @@ import {
 } from "../src/city/arena/bout";
 import { byArena } from "../src/city/arena/place";
 import { corner, RING, type RingId } from "../src/city/arena/ring";
+import { BOARDS, byPad, padSide } from "../src/city/balloon/place";
 import {
   atDoor,
   bathsDoor,
@@ -59,6 +60,7 @@ import {
 } from "../src/city/life/model";
 import { placeAt } from "../src/city/life/places";
 import type { Ask, LifeEvent, Told } from "../src/city/net/protocol";
+import { groundAt } from "../src/city/world/heightfield";
 
 /** What a player is in the middle of. */
 export type Sport = {
@@ -71,6 +73,8 @@ export type Sport = {
   /** Where they came into the baths from; and seconds in one water. */
   street: { x: number; z: number; yaw: number } | null;
   soak: { room: RoomId | null; s: number };
+  /** The balloon they went up in: in it now, or where they left it. */
+  air: { on: boolean; x: number; z: number } | null;
 };
 export const noSport = (): Sport => ({
   drive: null,
@@ -79,6 +83,7 @@ export const noSport = (): Sport => ({
   table: null,
   street: null,
   soak: { room: null, s: 0 },
+  air: null,
 });
 
 /** As much of a player as this needs. */
@@ -296,6 +301,29 @@ export function sports<P extends Who>(city: {
         teleport(p, bathsDoor(b));
         return yes();
       }
+      case "balloon": {
+        const { x, y, z } = p.pos;
+        const air = sport.air;
+        if (a.go === "up") {
+          const why = hindered(p);
+          if (why) return no(why);
+          const left = air && Math.hypot(x - air.x, z - air.z) < BOARDS + 3;
+          if (!byPad(x, z, 3) && !left)
+            return no("The balloon is beside the museum");
+          sport.air = { on: true, x, z };
+          return yes();
+        }
+        if (!air?.on) return no("You are not in the balloon");
+        if (a.go === "back") {
+          sport.air = null;
+          teleport(p, padSide());
+          return yes();
+        }
+        // The last position sent may be a moment old: only not from the sky.
+        if (y > groundAt(x, z) + 30) return no("Come down first");
+        sport.air = { on: false, x, z };
+        return yes();
+      }
       case "table": {
         leaveTable(p);
         if (a.sit !== true) return yes();
@@ -371,6 +399,7 @@ export function sports<P extends Who>(city: {
       p.sport.drive = null;
       p.sport.fight = null;
       p.sport.line = 0;
+      p.sport.air = null;
       leaveTable(p);
     },
   };

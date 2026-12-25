@@ -229,6 +229,8 @@ function makeTeam(i: number, driver: Body): Team {
   restyle(driver.model.children[0], {
     cloth: new Color(TEAMS[i].color),
     skin: 1 + (i % 4),
+    face: (i * 5 + 1) % 6,
+    stubble: 0.4,
     hair: "Hair_Buzzed",
     hairColor: "#2b1d14",
     beard: false,

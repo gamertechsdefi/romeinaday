@@ -33,7 +33,8 @@ const LOOKS = Array.from({ length: MOST }, (_, i) => ({
   name: "A rider",
   sex: (i === 2 ? "female" : "male") as "female" | "male",
   skin: (i * 2) % 6,
-  hair: i === 2 ? "Hair_Buns" : "Hair_SimpleParted",
+  face: i + 1,
+  hair: ["Hair_Forward", "Hair_Curls", "Hair_Plait", "Hair_Receding"][i % 4],
   hairColor: ["#2b1d14", "#5a3a22", "#3a2618", "#6e6a66"][i],
   origin: "",
 }));

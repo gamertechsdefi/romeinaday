@@ -11,6 +11,7 @@ import { ROADS } from "../data/city";
 import { TIBER_WIDTH, WATER_LEVEL } from "../data/layout";
 import { instanced, standingBox } from "../lib/instancing";
 import { groundAt, RIVER_BED, riverDistanceAt } from "./heightfield";
+import { surfaced } from "./surface";
 
 /** Metres between road samples. */
 const STEP = 10;
@@ -114,19 +115,25 @@ function build() {
   );
   geometry.setIndex(index);
   geometry.computeVertexNormals();
-  const paving = new MeshStandardMaterial({
-    color: "#958d7c",
-    roughness: 0.95,
-    // Roads hug the ground: win the depth test against it.
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
-  });
+  const paving = surfaced(
+    new MeshStandardMaterial({
+      color: "#8f887a",
+      roughness: 0.85,
+      // Roads hug the ground: win the depth test against it.
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    }),
+    { pattern: "basalt", lie: "flat", ground: true },
+  );
 
-  const stone = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.85,
-  });
+  const stone = surfaced(
+    new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.85,
+    }),
+    { pattern: "ashlar" },
+  );
   const travertine = new Color("#cbbfa5");
   const box = standingBox(0.8);
   const bridgeParts = instanced(

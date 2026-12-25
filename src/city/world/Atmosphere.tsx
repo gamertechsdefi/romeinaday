@@ -1,19 +1,17 @@
 "use client";
 
 import type { CameraControls } from "@react-three/drei";
-import { Environment, Sky } from "@react-three/drei";
+import { Environment } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import {
-  type BoxGeometry,
   type DirectionalLight,
   type FogExp2,
   type HemisphereLight,
-  type Mesh,
   Object3D,
-  type ShaderMaterial,
   Vector3,
 } from "three";
+import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { getCity, useCity } from "../state/store";
 import { PLAYER } from "../walk/player";
 import { LAMPS, smooth, sunAt } from "./sun";
@@ -47,13 +45,44 @@ const right = new Vector3();
 const lightUp = new Vector3();
 const forward = new Vector3();
 
+/**
+ * A sky this big, with a few fair-weather clouds drifting by; or the clear
+ * one the city is lit by, less blue than it looks, as light that has been
+ * round the walls and streets is: shade would turn teal otherwise.
+ */
+function makeSky(size: number, clouds: boolean) {
+  const sky = new Sky();
+  sky.scale.setScalar(size);
+  // The sky's own brightness runs far past white near the sun: bend it down
+  // to what the city's light is balanced for.
+  sky.material.fragmentShader = sky.material.fragmentShader.replace(
+    "gl_FragColor = vec4( texColor, 1.0 );",
+    `vec3 bent = pow( texColor, vec3( 1.0 / 2.4 ) );
+    ${clouds ? "" : "bent = mix( bent, vec3( 1.03, 1.0, 0.98 ) * dot( bent, vec3( 0.3, 0.59, 0.11 ) ), 0.56 );"}
+    gl_FragColor = vec4( bent, 1.0 );`,
+  );
+  // Clouds nearly white: the low sun would paint them violet.
+  sky.material.fragmentShader = sky.material.fragmentShader.replace(
+    "cloudColor *= max( dayFactor, 0.03 );",
+    `cloudColor = mix( cloudColor, vec3( 1.05, 1.0, 0.95 ) * dot( cloudColor, vec3( 0.3, 0.59, 0.11 ) ), 0.8 );
+    cloudColor *= max( dayFactor, 0.03 );`,
+  );
+  const u = sky.material.uniforms;
+  for (const [k, v] of Object.entries(SKY)) u[k].value = v;
+  u.cloudCoverage.value = clouds ? 0.42 : 0;
+  u.cloudDensity.value = 0.6;
+  u.cloudElevation.value = 0.55;
+  return sky;
+}
+
 /** The sky, the sun and its shadows, the haze: all following the hour. */
 export default function Atmosphere() {
   // The image-based light is captured again every quarter hour of sky.
   const envHour = useCity((s) => Math.round(s.hour * 4) / 4);
   const envSun = useMemo(() => sunAt(envHour), [envHour]);
 
-  const sky = useRef<Mesh<BoxGeometry, ShaderMaterial>>(null);
+  const sky = useMemo(() => makeSky(30000, true), []);
+  const envSky = useMemo(() => makeSky(500, false), []);
   const light = useRef<DirectionalLight>(null);
   const hemi = useRef<HemisphereLight>(null);
   const fog = useRef<FogExp2>(null);
@@ -61,7 +90,8 @@ export default function Atmosphere() {
   const sun = useMemo(() => sunAt(getCity().hour), []);
   const shown = useRef({ hour: Number.NaN, extent: 0 });
 
-  useFrame(({ controls, camera }) => {
+  useFrame(({ controls, camera, clock }) => {
+    sky.material.uniforms.time.value = clock.elapsedTime;
     const l = light.current;
     if (!l) return;
 
@@ -69,7 +99,7 @@ export default function Atmosphere() {
     if (hour !== shown.current.hour) {
       shown.current.hour = hour;
       sunAt(hour, sun);
-      sky.current?.material.uniforms.sunPosition.value.copy(sun.direction);
+      sky.material.uniforms.sunPosition.value.copy(sun.direction);
       l.color.copy(sun.light);
       l.intensity = sun.intensity;
       fog.current?.color.copy(sun.haze);
@@ -96,8 +126,11 @@ export default function Atmosphere() {
     }
     const distance = c ? eye.distanceTo(target) : 3500;
     const want = distance * 1.1;
+    // Up in the balloon more is in view: wider, and so softer.
     const extent = street
-      ? STREET_SHADOW_EXTENT
+      ? PLAYER.aloft < 45
+        ? STREET_SHADOW_EXTENT
+        : (SHADOW_EXTENTS.find((e) => e >= PLAYER.aloft * 5) ?? 2400)
       : (SHADOW_EXTENTS.find((e) => e >= want) ??
         SHADOW_EXTENTS[SHADOW_EXTENTS.length - 1]);
 
@@ -143,14 +176,22 @@ export default function Atmosphere() {
 
   return (
     <>
-      <Sky ref={sky} distance={30000} sunPosition={sun.direction} {...SKY} />
+      <primitive object={sky} />
       {/* Image-based light made from our own sky: nothing is downloaded. */}
       <Environment
         frames={1}
         resolution={128}
         environmentIntensity={0.25 + 0.2 * smooth(0, 0.3, envSun.elevation)}
       >
-        <Sky distance={500} sunPosition={envSun.direction.toArray()} {...SKY} />
+        <primitive
+          object={envSky}
+          material-uniforms-sunPosition-value={envSun.direction}
+        />
+        {/* The sunlit ground, whose warm light fills the shadows. */}
+        <mesh rotation-x={-Math.PI / 2} position-y={-6}>
+          <circleGeometry args={[240, 24]} />
+          <meshBasicMaterial color="#a08a66" />
+        </mesh>
       </Environment>
 
       <fogExp2 ref={fog} attach="fog" args={[HAZE, 0.00012]} />

@@ -11,6 +11,7 @@ import {
   type MeshStandardMaterial,
   RepeatWrapping,
   RGBAFormat,
+  ShaderChunk,
   Vector2,
 } from "three";
 import { TIBER_WIDTH, WATER_LEVEL } from "../data/layout";
@@ -20,7 +21,7 @@ const SAMPLES = 400;
 /** Wider than the channel, so the edges tuck under the banks. */
 const RIBBON_HALF = TIBER_WIDTH / 2 + 15;
 /** Metres covered by one repeat of the ripple texture. */
-const TILE = 120;
+const TILE = 14;
 
 function buildRibbon() {
   const points = tiberCurve.getSpacedPoints(SAMPLES);
@@ -109,7 +110,23 @@ function buildRipples(size = 128) {
   return texture;
 }
 
-const NORMAL_SCALE = new Vector2(0.25, 0.25);
+const NORMAL_SCALE = new Vector2(0.16, 0.16);
+
+/**
+ * Two sizes of wave crossing each other, so that no pattern repeats to the
+ * eye, and clear, dark water looking down where the shallows show less sky.
+ */
+function waves(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <normal_fragment_maps>",
+    ShaderChunk.normal_fragment_maps.replace(
+      "vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;",
+      `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+      mapN += texture2D( normalMap, vNormalMapUv.yx * vec2(0.23, -0.31) ).xyz * 2.0 - 1.0;
+      mapN = normalize(mapN);`,
+    ),
+  );
+}
 
 export default function Tiber() {
   const geometry = useMemo(buildRibbon, []);
@@ -119,15 +136,16 @@ export default function Tiber() {
   // The current runs north to south: slide the ripples downstream.
   useFrame((_, delta) => {
     const map = material.current?.normalMap;
-    if (map) map.offset.y -= delta * 0.02;
+    if (map) map.offset.y -= delta * 0.09;
   });
 
   return (
     <mesh geometry={geometry} receiveShadow>
       <meshStandardMaterial
         ref={material}
-        color="#6e7550"
-        roughness={0.22}
+        onBeforeCompile={waves}
+        color="#465038"
+        roughness={0.1}
         metalness={0.05}
         normalMap={ripples}
         normalScale={NORMAL_SCALE}

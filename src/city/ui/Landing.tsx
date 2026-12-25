@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { museumStart } from "../artifact/plan";
+import { homeStart } from "../homes/plan";
 import { readHash } from "../lib/hash";
 import { useLife } from "../life/store";
 import { cityStop } from "../life/travel";
@@ -20,7 +20,7 @@ const STATS = [
 ] as const;
 
 /**
- * Every visit begins on foot in Artifact, the museum; a link to a monument
+ * Every visit begins on foot at home, on New Street; a link to a monument
  * (#landmark=…) begins beside it instead, with its story open.
  */
 function useArrival() {
@@ -38,7 +38,7 @@ function useArrival() {
       return;
     }
     if (!PLAYER.placed) {
-      const at = museumStart();
+      const at = homeStart();
       PLAYER.x = at.x;
       PLAYER.z = at.z;
       PLAYER.yaw = at.yaw;
@@ -54,7 +54,7 @@ const primary =
 
 /**
  * The front page, over the city itself: what this is and the ways in. It
- * stands over the museum's hall, the visitor already on foot; the first
+ * stands over the player's own room, the visitor already on foot; the first
  * step (or Start walking) puts it away. Everything else (the sights, the
  * market, the map) is found in the streets.
  */
@@ -68,7 +68,7 @@ export default function Landing() {
 
   return (
     <>
-      {/* A wash over the hall behind, so the words read; it lets clicks through. */}
+      {/* A wash over the room behind, so the words read; it lets clicks through. */}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[rgba(43,33,24,0.72)] via-[rgba(43,33,24,0.35)] to-transparent max-sm:bg-gradient-to-t" />
       <section
         aria-labelledby="landing-title"
@@ -92,10 +92,11 @@ export default function Landing() {
           <p className="mt-4 text-sm leading-relaxed short:mt-2 short:text-xs text-[var(--ink)]">
             The city as it stood under Constantine, street by street: the
             Colosseum and the Forum, the baths and the aqueducts, and thousands
-            of people going about their day. You are standing in{" "}
-            <strong>Artifact</strong>, the city’s museum. Step out through the
-            portico and find the {STATS[0][0]} sights of Rome, or ask your
-            guide: <strong>Xeus Augustus</strong>, the emperor himself.
+            of people going about their day. You begin <strong>at home</strong>:
+            sweep it, eat, sleep, and furnish it as you earn. Then step out to
+            the {STATS[0][0]} sights of Rome, go up in the balloon by the
+            museum, or ask your guide: <strong>Xeus Augustus</strong>, the
+            emperor himself.
           </p>
           <dl className="mt-5 grid grid-cols-3 gap-2 max-sm:mt-4 short:hidden max-sm:[@media(max-height:700px)]:hidden border-y border-[var(--line)]/70 py-3 text-center">
             {STATS.map(([n, what]) => (
@@ -120,7 +121,7 @@ export default function Landing() {
               onClick={() => city.showLanding(false)}
               className={primary}
             >
-              {ready ? "START WALKING" : "OPENING THE MUSEUM…"}
+              {ready ? "START WALKING" : "OPENING THE DOOR…"}
             </button>
             {/* A life needs the game server: offered only when it answers. */}
             <div className={online ? "" : "hidden"}>

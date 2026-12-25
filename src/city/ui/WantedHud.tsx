@@ -223,7 +223,7 @@ export default function WantedHud() {
                 : "Whatever was in your bag is gone"}
             </p>
             <p className="mt-2 italic text-[var(--ink-soft)]">
-              You will wake {living ? "at home" : "by the Colosseum"}
+              You will wake at home
             </p>
           </div>
         </div>

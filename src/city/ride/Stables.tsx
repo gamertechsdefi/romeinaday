@@ -13,6 +13,7 @@ import {
   Vector3,
 } from "three";
 import { lifePlaces } from "../life/places";
+import { blockProp, type PropBox } from "../walk/blocks";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
@@ -61,6 +62,13 @@ const BLOCKS: Block[] = [
   ["#5f8c96", -3.7, 0.53, -2.7, 0.6, 0.08, 1.7],
   [STRAW, 3.65, 0.3, -3.1, 0.95, 0.6, 1.2],
   [STRAW, 3.6, 0.82, -3.2, 0.75, 0.45, 0.95],
+];
+
+/** The trough and the hay beside it. */
+const YARD: PropBox[] = [
+  [-3.7, -2.7, 0.8, 1.9, 0.56],
+  [3.65, -3.1, 0.95, 1.2, 0.9],
+  [3.7, -4.7, 1.2, 1.2, 0.6],
 ];
 
 function stall() {
@@ -149,6 +157,7 @@ export default function Stables({ walk }: { walk: Walk }) {
             },
             { w: 5.8, h: 2.7, d: 3.6 },
           );
+          blockProp(walk, obj, YARD);
         }
       }
       const out = d < HORSES;

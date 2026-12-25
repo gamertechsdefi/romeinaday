@@ -13,11 +13,14 @@ export const INPUT = {
   use: false,
   alt: false,
   horse: false,
+  /** In the balloon: up (1) or down (-1), while it is pressed. */
+  lift: 0,
 };
 
 export function releasePad() {
   INPUT.x = 0;
   INPUT.y = 0;
+  INPUT.lift = 0;
 }
 
 /**

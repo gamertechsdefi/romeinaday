@@ -35,7 +35,8 @@ export default function Discovery() {
     const t = window.setInterval(() => {
       // Brought to the cells is not having found the Palatine.
       if (jailed() || laidLow()) return;
-      const near = landmarkNear(PLAYER.x, PLAYER.z);
+      // Passing over in the balloon is not having been there.
+      const near = PLAYER.aloft > 25 ? null : landmarkNear(PLAYER.x, PLAYER.z);
       if (near && city.discover(near)) setFound(near);
     }, 300);
     return () => window.clearInterval(t);

@@ -156,6 +156,8 @@ export function equip(b: Body, f: Fighter) {
   restyle(b.model.children[0], {
     cloth: new Color("#efe8da"),
     skin: f.skin,
+    face: (f.skin * 2 + f.kind.length) % 6,
+    stubble: 0.8,
     hair: "Hair_Buzzed",
     hairColor: "#2b1d14",
     beard: f.kind === "retiarius",

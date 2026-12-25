@@ -14,6 +14,7 @@ import {
   SphereGeometry,
 } from "three";
 import { getCity } from "../state/store";
+import { blockProp, type PropBox } from "../walk/blocks";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
@@ -117,6 +118,13 @@ function propFor(p: Place) {
   return g;
 }
 
+/** What of them is solid; not the doorways, which lie flat on their walls. */
+const SOLID: Partial<Record<Place["kind"], PropBox[]>> = {
+  barges: [[0, -1.6, 2.05, 0.42, 0.64]],
+  measurers: [[0, -1.2, 1.8, 0.8, 0.92]],
+  bakery: [[0, -1.1, 1.6, 0.6, 0.97]],
+};
+
 /**
  * The places of a life, marked in the streets: sacks by the barges, the
  * measurers' table, bakers' counters, the insula's door; and a marker over
@@ -126,7 +134,12 @@ export default function LifeProps({ walk }: { walk: Walk }) {
   const made = useMemo(() => {
     const root = new Group();
     root.name = "life-props";
-    const props: { place: Place; obj: Group; placed: boolean }[] = [];
+    const props: {
+      place: Place;
+      obj: Group;
+      placed: boolean;
+      off?: () => void;
+    }[] = [];
     for (const place of lifePlaces()) {
       const obj = propFor(place);
       if (!obj) continue;
@@ -157,10 +170,26 @@ export default function LifeProps({ walk }: { walk: Walk }) {
     [made],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new walk has none of the old one's blocks
+  useEffect(() => {
+    for (const p of made.props) {
+      p.placed = false;
+      p.off = undefined;
+    }
+  }, [made, walk]);
+
   useFrame((state) => {
     const { life, living } = getLife();
     made.root.visible = living && !!life;
-    if (!life || !living) return;
+    if (!life || !living) {
+      // Not there to see: not there to bump into.
+      for (const p of made.props) {
+        p.off?.();
+        p.off = undefined;
+        p.placed = false;
+      }
+      return;
+    }
     for (const p of made.props) {
       const near =
         Math.hypot(p.place.x - PLAYER.x, p.place.z - PLAYER.z) < SHOW;
@@ -177,6 +206,7 @@ export default function LifeProps({ walk }: { walk: Walk }) {
         if (y !== null) {
           p.obj.position.set(p.place.x, y, p.place.z);
           p.placed = true;
+          p.off = blockProp(walk, p.obj, SOLID[p.place.kind] ?? []);
         } else p.obj.visible = false;
       }
     }

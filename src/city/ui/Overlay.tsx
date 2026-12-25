@@ -10,6 +10,7 @@ import DiceTable from "./DiceTable";
 import Discovery from "./Discovery";
 import EconomyPanel from "./EconomyPanel";
 import Guide from "./Guide";
+import HomePanel from "./HomePanel";
 import HoverTip from "./HoverTip";
 import InfoPanel from "./InfoPanel";
 import Landing from "./Landing";
@@ -81,6 +82,7 @@ export default function Overlay({ compassRef }: Props) {
       <WantedHud />
       <Chat />
       <DiceTable />
+      <HomePanel />
       <NewLife />
       <CityMap />
       <Account />

@@ -411,7 +411,8 @@ const face = (i: number): Character => ({
   name: "A bather",
   sex: "male",
   skin: [1, 3, 2, 0, 4][i % 5],
-  hair: ["Hair_Buzzed", "Hair_SimpleParted"][i % 2],
+  face: (i * 5 + 3) % 6,
+  hair: ["Hair_Buzzed", "Hair_Receding", "Hair_Curls", "Hair_Forward"][i % 4],
   hairColor: ["#2b1d14", "#7a7168", "#4a2f1c", "#c9c2b6", "#1d1512"][i % 5],
   origin: "",
 });

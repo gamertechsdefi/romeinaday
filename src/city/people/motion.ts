@@ -24,6 +24,8 @@ export const PEOPLE_STATE = {
    * full figures instead (walk/Townspeople.tsx). `z` is 0 from the sky.
    */
   near: new Vector3(0, 0, 0),
+  /** The same for carts and litters (walk/haulage.ts). */
+  hauled: new Vector3(0, 0, 0),
 };
 
 /** Agents vanish beyond this distance from the camera, where they'd be specks. */

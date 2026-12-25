@@ -5,14 +5,26 @@
 
 import { byArena } from "../arena/place";
 import { RING } from "../arena/ring";
+import { balloonNear, climbIn } from "../balloon/state";
 import { atDoor, byBaths, inBaths, roomAt } from "../baths/plan";
 import { BOAT, BOAT_HIRE } from "../boat/boat";
 import { landings, mooring } from "../boat/place";
 import { byCircus, inCircus } from "../circus/place";
 import { howMany, worth } from "../fish/rules";
-import type { Life } from "../life/model";
+import { type Faith, prayerAt, roomIn, spotAt } from "../homes/plan";
+import {
+  dine,
+  goToBed,
+  homely,
+  homeNow,
+  pray,
+  showHome,
+  sweep,
+} from "../homes/state";
+import { BEDTIME, type Life } from "../life/model";
 import type { Place } from "../life/places";
-import { lifeActions } from "../life/store";
+import { getLife, lifeActions } from "../life/store";
+import { getCity } from "../state/store";
 import { PLAYER } from "../walk/player";
 import {
   armsNow,
@@ -53,6 +65,48 @@ function takeBoat(place: Place, life: Life | null) {
   });
 }
 
+/** At home: what is within reach, and always the furnishings. */
+function atHome(x: number, z: number, life: Life | null): Doing {
+  const always = {
+    alt: "R · Furnish your home",
+    altRun: () => showHome(true),
+  };
+  const spot = spotAt(x, z, homeNow().dust);
+  if (!spot) return always;
+  if ("dust" in spot)
+    return {
+      hint: "E · Sweep the floor",
+      run: () => sweep(spot.dust),
+      ...always,
+    };
+  switch (spot.station) {
+    case "bed":
+      return {
+        hint:
+          life && getCity().hour < BEDTIME
+            ? "E · Lie down for a while"
+            : "E · Go to bed",
+        run: goToBed,
+        ...always,
+      };
+    case "table":
+      if (life && life.bread < 1)
+        return { hint: "No bread in the house: buy a loaf", ...always };
+      return { hint: "E · Eat at your table", run: dine, ...always };
+    case "box":
+      if (!life) return always;
+      return {
+        hint: "E · Open your strongbox",
+        run: () => lifeActions.showBox(true),
+        ...always,
+      };
+  }
+}
+const PRAYERS: Record<Faith, string> = {
+  church: "E · Kneel and pray",
+  mosque: "E · Stand and pray",
+};
+
 export function doingAt(
   at: { x: number; z: number; grounded: boolean },
   place: Place | null,
@@ -75,7 +129,16 @@ export function doingAt(
           altRun: reelIn,
         };
   if (mode === "table") return {};
+  if (mode === "sweep") return {};
+  if (mode === "pray") return { hint: "Move to end your prayer" };
   if (!at.grounded) return null;
+
+  if (homely().resting || getLife().asleep) return {};
+  if (roomIn(at.x, at.z) === "home") return atHome(at.x, at.z, life);
+  const faith = prayerAt(at.x, at.z);
+  if (faith) return { hint: PRAYERS[faith], run: () => pray(faith) };
+  if (balloonNear() && !life?.carrying && !life?.basket)
+    return { hint: "E · Go up in the balloon", run: () => void climbIn() };
 
   if (inBaths(at.x, at.z)) {
     if (atDoor(at.x, at.z))

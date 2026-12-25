@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   BoxGeometry,
   CylinderGeometry,
@@ -13,6 +13,7 @@ import {
   Vector2,
 } from "three";
 import { lifePlaces } from "../life/places";
+import { blockProp, type PropBox } from "../walk/blocks";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
@@ -166,6 +167,23 @@ function fishStall() {
   return g;
 }
 
+/** What of them is solid. */
+const SOLID: Record<"tavern" | "fishmonger", PropBox[]> = {
+  tavern: [
+    [0.75, -0.75, 2.1, 0.62, 1],
+    [-1, -1, 0.95, 0.4, 0.85],
+    [-0.95, 0.35, 0.72, 0.72, 0.77],
+    [-1.65, 0.45, 0.32, 0.32, 0.5],
+    [-0.75, 1.05, 0.32, 0.32, 0.5],
+    [-1.6, -0.35, 0.1, 0.1, 2.4],
+    [1.95, -0.35, 0.1, 0.1, 2.4],
+  ],
+  fishmonger: [
+    [0, -1.13, 2.5, 0.92, 0.95],
+    [1.65, -1, 0.5, 0.5, 0.65],
+  ],
+};
+
 /** Taverns, and the fishmonger on the quay. */
 export default function Stalls({ walk }: { walk: Walk }) {
   const made = useMemo(() => {
@@ -177,10 +195,14 @@ export default function Stalls({ walk }: { walk: Walk }) {
       obj.rotation.y = place.yaw + Math.PI;
       obj.visible = false;
       root.add(obj);
-      return [{ place, obj, placed: false }];
+      return [{ place, obj, solid: SOLID[place.kind], placed: false }];
     });
     return { root, all };
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new walk has none of the old one's blocks
+  useEffect(() => {
+    for (const s of made.all) s.placed = false;
+  }, [made, walk]);
   useFrame(() => {
     for (const s of made.all) {
       const { x, z } = s.place;
@@ -190,6 +212,7 @@ export default function Stalls({ walk }: { walk: Walk }) {
         if (y !== null) {
           s.obj.position.set(x, y, z);
           s.placed = true;
+          blockProp(walk, s.obj, s.solid);
         }
       }
       s.obj.visible = near && s.placed;

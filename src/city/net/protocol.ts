@@ -36,7 +36,7 @@ export type PublicPlayer = {
   /** What the packed messages call them (wire.ts). */
   n: number;
   name: string;
-  look: Pick<Character, "sex" | "skin" | "hair" | "hairColor">;
+  look: Pick<Character, "sex" | "skin" | "face" | "hair" | "hairColor">;
 };
 
 /** Bits of a player's flags. */
@@ -46,7 +46,8 @@ export const FLAG = {
   airborne: 4,
   sitting: 8,
   asleep: 16,
-  /** Mounted; together with sitting: in a boat. */
+  /** Mounted; together with sitting: in a boat; and with airborne as well: in
+   * the balloon. */
   riding: 32,
   /** The watch has them in sight: the browser says so. */
   chased: 64,
@@ -76,6 +77,9 @@ export type Ask =
   | { do: "fought"; log: [number, number][] }
   /** Into the baths by whose wall one stands, or out of them. */
   | { do: "baths" }
+  /** Up in the balloon, from beside it; out of it, where it has come down; or
+   * back to the museum, wherever it is. */
+  | { do: "balloon"; go: "up" | "out" | "back" }
   /** Up to a tavern's table (or away from it), and denarii on it. */
   | { do: "table"; sit: boolean }
   | { do: "stake"; amount: number }

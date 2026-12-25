@@ -4,6 +4,8 @@
  * onto an offscreen canvas in the world's own frame (metres, +x east, +z
  * south), then copied with whatever pan, zoom and turn a view needs.
  */
+
+import { byPad } from "../balloon/place";
 import {
   AQUEDUCTS,
   GARDENS,
@@ -16,6 +18,7 @@ import { FOOTPRINTS, footprintDistance } from "../data/footprints";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
 import { HILLS, TIBER_POINTS, TIBER_WIDTH } from "../data/layout";
 import { generateDistricts } from "../districts/generateDistricts";
+import { roomIn, VICUS } from "../homes/plan";
 import type { Pt } from "../lib/geo";
 import { toCourse } from "../swim/place";
 import { riverDistanceAt } from "../world/heightfield";
@@ -195,7 +198,9 @@ export function mapCanvas(): HTMLCanvasElement {
     ctx.translate(f.x, f.z);
     ctx.rotate(f.rot);
     ctx.fillStyle =
-      f.id === "artifact" ? "rgba(74,90,60,0.85)" : "rgba(181,83,44,0.5)";
+      f.id === "artifact" || f.id === "vicus" || f.id === "balloon"
+        ? "rgba(74,90,60,0.85)"
+        : "rgba(181,83,44,0.5)";
     ctx.strokeStyle = "rgba(120,52,24,0.85)";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -248,6 +253,13 @@ export function landmarkNear(x: number, z: number): string | null {
 
 /** The name of where the player is: the monument they stand by, or the district. */
 export function whereAt(x: number, z: number): string {
+  const room = roomIn(x, z);
+  if (room)
+    return { home: "Your home", church: "The church", mosque: "The mosque" }[
+      room
+    ];
+  if (footprintDistance(VICUS, x, z) < 10) return "New Street, your street";
+  if (byPad(x, z, 6)) return "The balloon";
   const near = landmarkNear(x, z);
   if (near) return LANDMARK_BY_ID.get(near)?.english ?? "";
   const art = FOOTPRINTS.find((f) => f.id === "artifact");

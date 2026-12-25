@@ -6,6 +6,7 @@ import { lifeActions, useLife } from "../life/store";
 import { SKIN_TONES } from "../people/agents";
 import { COGNOMINA_F, COGNOMINA_M, NOMINA, ORIGINS } from "../people/identity";
 import { HAIR_COLORS, HAIRS } from "../walk/body";
+import { FACES } from "../walk/faces";
 import { card, chip } from "./styles";
 
 const unique = <T,>(xs: readonly T[]) => [...new Set(xs)];
@@ -19,8 +20,15 @@ const feminine = (nomen: string) => `${nomen.slice(0, -2)}a`;
 const HAIR_NAMES: Record<string, string> = {
   Hair_SimpleParted: "Parted",
   Hair_Buzzed: "Cropped",
-  Hair_Buns: "Bound up",
-  Hair_Long: "Long",
+  Hair_Forward: "Combed forward",
+  Hair_Curls: "Curled",
+  Hair_Shaggy: "Long",
+  Hair_Receding: "Receding",
+  Hair_Buns: "Side buns",
+  Hair_Long: "Loose",
+  Hair_Knot: "Knot",
+  Hair_Plait: "Plaited",
+  Hair_Waves: "Waved",
 };
 
 /** A newcomer to Rome: who they are, before they arrive at the Emporium. */
@@ -36,6 +44,7 @@ function Form() {
   const [nomen, setNomen] = useState(() => pick(FAMILIES));
   const [cognomen, setCognomen] = useState(() => pick(COGNOMINA_M));
   const [skin, setSkin] = useState(1);
+  const [face, setFace] = useState(0);
   const [hair, setHair] = useState(0);
   const [hairColor, setHairColor] = useState(0);
   const [origin, setOrigin] = useState(() => pick(PLACES));
@@ -48,6 +57,7 @@ function Form() {
       name,
       sex,
       skin,
+      face,
       hair: hairs[Math.min(hair, hairs.length - 1)],
       hairColor: HAIR_COLORS[hairColor],
       origin,
@@ -131,6 +141,7 @@ function Form() {
                       if (s === sex) return;
                       setSex(s);
                       setHair(0);
+                      setFace(0);
                       setCognomen(
                         pick(s === "female" ? COGNOMINA_F : COGNOMINA_M),
                       );
@@ -159,10 +170,27 @@ function Form() {
             </div>
           </div>
 
+          <div>
+            <span className={label}>FACE</span>
+            <div className="flex flex-wrap gap-1">
+              {FACES[sex].map((f, i) => (
+                <button
+                  key={f.name}
+                  type="button"
+                  aria-pressed={face === i}
+                  className={choice(face === i)}
+                  onClick={() => setFace(i)}
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-4">
             <div>
               <span className={label}>HAIR</span>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {hairs.map((h, i) => (
                   <button
                     key={h}

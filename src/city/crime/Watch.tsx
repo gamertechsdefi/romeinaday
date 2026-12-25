@@ -52,6 +52,7 @@ const LOOKS = Array.from({ length: GUARDS_MOST }, (_, i) => ({
   name: "The watch",
   sex: "male" as const,
   skin: (i * 2 + 1) % 6,
+  face: (i * 4 + 2) % 6,
   hair: "Hair_Buzzed",
   hairColor: "#2b1d14",
   origin: "",
@@ -205,6 +206,7 @@ export default function Watch({ walk }: { walk: Walk }) {
       out &&
       CRIME.beaten === 0 &&
       !lived.asleep &&
+      !PLAYER.aloft &&
       !life?.carrying &&
       !life?.basket;
     look.current -= dt;

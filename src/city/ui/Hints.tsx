@@ -57,9 +57,19 @@ const ROWING = [
   ["Q", "ask Xeus"],
 ] as const;
 
+const FLYING = [
+  ["Space", "rise"],
+  ["Shift", "come down"],
+  ["W A S D", "steer"],
+  ["Drag", "look"],
+  ["Scroll", "nearer or farther"],
+  ["M", "map"],
+] as const;
+
 export function KeyHelp({ className = "" }: { className?: string }) {
   const mode = usePlay((s) => s.mode);
   const afloat = usePlay((s) => s.afloat);
+  const aloft = usePlay((s) => s.aloft);
   const horse = useHorse();
   const steal = useCrime((s) => s.mark);
   const wet = useSwim((s) => s.wet);
@@ -86,7 +96,9 @@ export function KeyHelp({ className = "" }: { className?: string }) {
         ? FIGHTING
         : afloat
           ? ROWING
-          : null;
+          : aloft
+            ? FLYING
+            : null;
   const keys = own ?? [
     ...(wet ? base.filter(([k]) => k !== "Space") : base).map(([k, does]) =>
       wet && k === "Shift"

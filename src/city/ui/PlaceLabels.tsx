@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { PLACES } from "../data/places";
+import { usePlay } from "../play/state";
 import { useCity } from "../state/store";
 
 type Props = {
@@ -12,12 +13,15 @@ type Props = {
  * positions and reveals them by `data-place`.
  */
 export default function PlaceLabels({ layerRef }: Props) {
-  // Map labels belong to the view from the sky, not the street.
-  const walking = useCity((s) => s.walking);
+  // Map labels belong to the view from the sky, not the street; and to the
+  // balloon.
+  const walking = useCity((s) => s.walking && !s.mapOpen);
+  const mapOpen = useCity((s) => s.mapOpen);
+  const aloft = usePlay((s) => s.aloft);
   return (
     <div
       ref={layerRef}
-      className={`pointer-events-none absolute inset-0 select-none overflow-hidden ${walking ? "hidden" : ""}`}
+      className={`pointer-events-none absolute inset-0 select-none overflow-hidden ${mapOpen || (walking && !aloft) ? "hidden" : ""}`}
       aria-hidden="true"
     >
       {PLACES.map((p) => (

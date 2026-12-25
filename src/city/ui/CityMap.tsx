@@ -160,8 +160,8 @@ function MapCanvas({
       }
 
       const { life, living } = getLife();
-      if (living && life?.room) {
-        const home = placeById(life.room.id);
+      for (const id of ["home", living ? life?.room?.id : null]) {
+        const home = id ? placeById(id) : null;
         if (home) {
           const [hx, hy] = toScreen(home.x, home.z);
           drawHome(ctx, hx, hy);

@@ -1,7 +1,7 @@
 /**
- * Artifact: the city's museum, where every visit begins. A hall on the
- * slope above the Colosseum, its door facing the valley: visitors start
- * inside, before the great screen, with exhibits that send them out to the
+ * Artifact: the city's museum. A hall on the
+ * slope above the Colosseum, its door facing the valley: inside,
+ * the great screen, exhibits that send them out to the
  * monuments and framed placements for advertising on the walls.
  *
  * One plan, shared by the building (landmarks/artifact.ts), the ad boards
@@ -11,6 +11,7 @@
  */
 import { bathsFloor } from "../baths/plan";
 import { FOOTPRINTS, type Footprint } from "../data/footprints";
+import { roomFloor } from "../homes/plan";
 import { groundAt } from "../world/heightfield";
 
 export const MUSEUM = FOOTPRINTS.find((f) => f.id === "artifact") as Footprint;
@@ -166,17 +167,18 @@ export function toYaw(lx: number, lz: number) {
 export const museumGround = () => groundAt(MUSEUM.x, MUSEUM.z);
 
 /**
- * Standing at (x, z) inside the hall, or in the baths, a height just above its floor, for
+ * Standing at (x, z) inside the hall, in the baths, at home or in a house of
+ * prayer, a height just above its floor, for
  * landing there rather than on the roof; undefined anywhere else.
  */
 export function floorHint(x: number, z: number) {
   const p = toLocal(x, z);
   return Math.abs(p.x) < HALL_X && Math.abs(p.z) < HALL_Z
     ? museumGround() + FLOOR + 1.5
-    : bathsFloor(x, z);
+    : (bathsFloor(x, z) ?? roomFloor(x, z));
 }
 
-/** Where a visit begins: inside the door, facing the great screen. */
+/** Come to the museum: inside the door, facing the great screen. */
 export function museumStart() {
   const at = toWorld(0, HALL_Z - 4);
   // Under the roof: land on the hall's floor, not on top.

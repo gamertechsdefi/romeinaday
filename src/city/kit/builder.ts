@@ -18,6 +18,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Pt } from "../lib/geo";
+import { surfaced } from "../world/surface";
 import { T } from "./templates";
 
 /**
@@ -36,26 +37,50 @@ const material = (color: string, roughness = 0.85, metalness = 0) =>
 
 /** Every surface the monuments are made of. Shared by all of them. */
 export const MATERIALS = {
-  marble: material("#ece5d6", 0.5),
-  travertine: material("#d9cba9", 0.8),
-  stucco: material("#e4d9c3", 0.85),
-  tufa: material("#ab9d7d", 0.95),
-  brick: material("#a9694b", 0.9),
-  granite: material("#8c8480", 0.55),
-  redGranite: material("#9c6455", 0.5),
-  roof: material("#b25a3c", 0.7),
+  marble: surfaced(material("#ece5d6", 0.5), {
+    pattern: "marble",
+    weather: 0.2,
+  }),
+  travertine: surfaced(material("#d9cba9", 0.8), { pattern: "ashlar" }),
+  stucco: surfaced(material("#e4d9c3", 0.85), { pattern: "plaster" }),
+  tufa: surfaced(material("#ab9d7d", 0.95), { pattern: "ashlar", relief: 1.5 }),
+  brick: surfaced(material("#a9694b", 0.9), { pattern: "brick" }),
+  granite: surfaced(material("#8c8480", 0.55), {
+    pattern: "marble",
+    tone: 1.6,
+  }),
+  redGranite: surfaced(material("#9c6455", 0.5), {
+    pattern: "marble",
+    tone: 1.6,
+  }),
+  roof: surfaced(material("#b25a3c", 0.7), { pattern: "tegulae", lie: "roof" }),
   gilt: material("#c8a04c", 0.35, 0.75),
   bronze: material("#857c66", 0.45, 0.6),
   dark: material("#3a3129", 1),
-  sand: material("#dcc79a", 1),
-  paving: material("#d2c7b0", 0.9),
-  garden: material("#7f8d4f", 1),
-  foliage: new MeshStandardMaterial({
-    color: "#4f5e36",
-    roughness: 1,
-    flatShading: true,
+  sand: surfaced(material("#dcc79a", 1), {
+    pattern: "earth",
+    lie: "flat",
+    relief: 0.6,
+    tone: 0.7,
   }),
+  paving: surfaced(material("#d2c7b0", 0.9), { pattern: "slabs" }),
+  garden: surfaced(material("#7f8d4f", 1), {
+    pattern: "leaves",
+    lie: "flat",
+    relief: 0.4,
+    tone: 0.5,
+  }),
+  foliage: surfaced(
+    new MeshStandardMaterial({ color: "#55653a", roughness: 1 }),
+    { pattern: "leaves", tone: 0.8 },
+  ),
   water: material("#5d8689", 0.15, 0.1),
+  // Only on New Street, and at the balloon.
+  wood: material("#6e4a2e", 0.8),
+  limewash: surfaced(material("#f1ebdd", 0.9), { pattern: "plaster" }),
+  ochre: surfaced(material("#d8a765", 0.9), { pattern: "plaster" }),
+  crimson: material("#8c2f2b", 1),
+  faience: material("#2c7a86", 0.35),
 };
 export type MaterialKey = keyof typeof MATERIALS;
 

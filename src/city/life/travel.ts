@@ -6,6 +6,7 @@
 
 import { corner, RING } from "../arena/ring";
 import { museumStart } from "../artifact/plan";
+import { padSide } from "../balloon/place";
 import { FOOTPRINTS, footprintDistance } from "../data/footprints";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
 import { WATER_LEVEL } from "../data/layout";
@@ -13,6 +14,7 @@ import {
   type Building,
   generateDistricts,
 } from "../districts/generateDistricts";
+import { homeStart, prayerDoor } from "../homes/plan";
 import { ACROSS, ARRIVE, toWorld } from "../swim/place";
 import { SPAWN } from "../walk/player";
 import { groundAt } from "../world/heightfield";
@@ -93,19 +95,43 @@ function standBy(id: string, buildings: Building[]): Destination | null {
   return null;
 }
 
+const home = (): Destination => ({
+  id: "home",
+  name: "Your home",
+  group: "yours",
+  ...homeStart(),
+});
+
 let cityStops: Destination[] | null = null;
 
 /** The monuments, once: where to stand by each. */
 function city(): Destination[] {
   if (cityStops) return cityStops;
   const { buildings } = generateDistricts();
-  // The museum first: where every visit begins.
   const stops: Destination[] = [
     {
       id: "artifact",
       name: "Artifact, the museum",
       group: "city",
       ...museumStart(),
+    },
+    {
+      id: "balloon",
+      name: "The balloon, beside the museum",
+      group: "city",
+      ...padSide(),
+    },
+    {
+      id: "church",
+      name: "The church, on New Street",
+      group: "city",
+      ...prayerDoor("church"),
+    },
+    {
+      id: "mosque",
+      name: "The mosque, on New Street",
+      group: "city",
+      ...prayerDoor("mosque"),
     },
     {
       id: "swimming",
@@ -164,7 +190,8 @@ export function destinations(life: Life): Destination[] {
     life.basket
       ? fromPlace(life.basket.to, `Deliver: ${life.basket.name}`)
       : null,
-    life.room ? fromPlace(life.room.id, "Your room") : null,
+    home(),
+    life.room ? fromPlace(life.room.id, "Your rented room") : null,
     fromPlace("measurers", "The Emporium quay"),
     fromPlace(BAKEHOUSE, "The baker's by the Emporium"),
   ];
@@ -173,6 +200,7 @@ export function destinations(life: Life): Destination[] {
 
 /** A stop in the city (the museum, a monument), for walking without a life. */
 export function cityStop(id: string) {
+  if (id === "home") return home();
   return city().find((d) => d.id === id) ?? null;
 }
 

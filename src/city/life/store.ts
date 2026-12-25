@@ -529,15 +529,16 @@ export function moveFlags(p: {
   riding: boolean;
   chased: boolean;
   boat: boolean;
+  balloon: boolean;
 }) {
   const life = state.life;
   return (
     (life?.carrying ? FLAG.sack : 0) |
     (life?.basket ? FLAG.basket : 0) |
-    (p.airborne ? FLAG.airborne : 0) |
-    // Both together: in a boat.
-    (p.sitting || p.boat ? FLAG.sitting : 0) |
-    (p.riding || p.boat ? FLAG.riding : 0) |
+    (p.airborne || p.balloon ? FLAG.airborne : 0) |
+    // Both together: in a boat; and all three: in the balloon.
+    (p.sitting || p.boat || p.balloon ? FLAG.sitting : 0) |
+    (p.riding || p.boat || p.balloon ? FLAG.riding : 0) |
     (p.chased ? FLAG.chased : 0) |
     (state.asleep ? FLAG.asleep : 0)
   );

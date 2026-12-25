@@ -12,6 +12,7 @@ import {
 } from "three";
 import { AQUEDUCTS } from "../data/city";
 import { FOOTPRINTS } from "../data/footprints";
+import { LANDMARK_BY_ID } from "../data/landmarks";
 import { Builder, MATERIALS } from "../kit/builder";
 import { pickPerson } from "../people/picker";
 import { city, getCity } from "../state/store";
@@ -32,10 +33,13 @@ import {
   pantheon,
   venusRoma,
 } from "./monuments";
+import { balloonPad, vicus } from "./vicus";
 
 /** How to build each monument, by footprint id. */
 const BUILDERS: Record<string, (b: Builder) => void> = {
   artifact,
+  balloon: balloonPad,
+  vicus,
   forum,
   fora,
   colosseum,
@@ -134,8 +138,9 @@ function build() {
     g.rotation.y = -f.rot;
     g.userData.landmark = f.id;
     makeSolid(g);
-    // The museum is entered on foot, not picked from the sky like a monument.
-    if (f.id !== "artifact") makePickable(g);
+    // The museum and New Street are entered on foot, not picked from the sky
+    // like a monument.
+    if (LANDMARK_BY_ID.has(f.id)) makePickable(g);
     groups.push(g);
   }
   const b = new Builder();

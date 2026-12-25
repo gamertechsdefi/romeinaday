@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RING } from "../arena/ring";
+import { PAD } from "../balloon/place";
 import { BATHS } from "../baths/plan";
 import { outsideCircus } from "../circus/place";
 import { GUARDS } from "../crime/chase";
@@ -94,7 +95,7 @@ export function drawGoal(
   ctx.stroke();
 }
 
-/** A little house for the player's room. */
+/** A little house for the player's home, or a room they rent. */
 export function drawHome(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.beginPath();
   ctx.moveTo(x, y - 6);
@@ -153,6 +154,12 @@ const SIGNS = {
     "#2f6470",
     "M4 12Q10 5 16 12Q10 19 4 12M16 12L20.5 8V16ZM8 11V11.1",
   ],
+  church: ["#8a6712", "M12 3V21M6.5 9H17.5"],
+  mosque: ["#2c7a86", "M15.5 5A8 8 0 1 0 19 15A7 7 0 1 1 15.5 5"],
+  balloon: [
+    "#96302a",
+    "M12 3a6 6 0 0 1 6 6q0 3-4 6H10q-4-3-4-6a6 6 0 0 1 6-6M10 18h4v3h-4Z",
+  ],
 } as const;
 type Sign = keyof typeof SIGNS;
 const drawn = new Map<Sign, Path2D>();
@@ -196,9 +203,12 @@ const HANGS: Partial<Record<string, [Sign, string]>> = {
   boats: ["boats", "Skiffs and fishing"],
   fishing: ["fishing", "Good fishing"],
   fishmonger: ["fishing", "Fishmonger"],
+  church: ["church", "Church"],
+  mosque: ["mosque", "Mosque"],
 };
 export function signs() {
   marked ??= [
+    { x: PAD.x, z: PAD.z, kind: "balloon", name: "Balloon" },
     { ...START, kind: "swim", name: "Swimming race" },
     { ...outsideCircus(), kind: "chariot", name: "Drive a chariot" },
     {
@@ -347,8 +357,9 @@ export default function Minimap() {
       }
 
       const { life, living } = getLife();
-      if (living && life?.room) {
-        const home = placeById(life.room.id);
+      // Their own house, and a room they rent.
+      for (const id of ["home", living ? life?.room?.id : null]) {
+        const home = id ? placeById(id) : null;
         if (home) {
           const [hx, hy] = project(home.x, home.z);
           const [cx, cy] = clamp(hx, hy, 9);

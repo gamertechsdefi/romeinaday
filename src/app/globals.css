@@ -69,6 +69,20 @@
 }
 
 /* A sight found: the banner rises and settles. */
+/* A visitor's night: to black, and light again. */
+@keyframes night {
+  0% {
+    opacity: 0;
+  }
+  32%,
+  62% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes discover {
   0% {
     opacity: 0;

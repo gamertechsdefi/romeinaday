@@ -2,24 +2,12 @@
 
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
-import {
-  CanvasTexture,
-  Group,
-  LinearFilter,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  PlaneGeometry,
-  SRGBColorSpace,
-  type Texture,
-  TextureLoader,
-} from "three";
+import { Group, Mesh, MeshBasicMaterial, type Texture } from "three";
 import { PLAYER } from "../walk/player";
-import { loadAds } from "./ads";
+import { canvasTexture, FRAME, hangAds, PLANE, placeholder } from "./boards";
 import {
   AD_SIZES,
   AD_SLOTS,
-  type AdSlot,
   COLUMN,
   EXHIBITS,
   FLOOR,
@@ -34,55 +22,6 @@ import {
 
 /** Drawn when within this many metres of the museum. */
 const SHOW = 220;
-const PLANE = new PlaneGeometry(1, 1);
-const FRAME = new MeshStandardMaterial({ color: "#3b3128", roughness: 0.6 });
-
-function canvasTexture(
-  w: number,
-  h: number,
-  draw: (g: CanvasRenderingContext2D) => void,
-) {
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext("2d");
-  if (g) draw(g);
-  const t = new CanvasTexture(canvas);
-  t.colorSpace = SRGBColorSpace;
-  t.minFilter = LinearFilter;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** An unbooked placement: its size, for whoever would book it. */
-function placeholder(slot: AdSlot) {
-  const size = AD_SIZES[slot.size];
-  const scale = 512 / Math.max(size.px[0], size.px[1]);
-  const w = Math.round(size.px[0] * scale);
-  const h = Math.round(size.px[1] * scale);
-  return canvasTexture(w, h, (g) => {
-    g.fillStyle = "#efe6d3";
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#b5532c";
-    g.lineWidth = 6;
-    g.setLineDash([18, 12]);
-    g.strokeRect(14, 14, w - 28, h - 28);
-    g.setLineDash([]);
-    g.textAlign = "center";
-    g.fillStyle = "#b5532c";
-    const big = Math.round(Math.min(w, h) * 0.16);
-    g.font = `600 ${big}px Georgia, serif`;
-    g.fillText(size.label, w / 2, h / 2 - big * 0.2);
-    g.fillStyle = "#4a3b2c";
-    g.font = `${Math.round(big * 0.34)}px Georgia, serif`;
-    g.fillText("ADVERTISE HERE", w / 2, h / 2 + big * 0.55);
-    g.fillStyle = "#7a6852";
-    g.font = `${Math.round(big * 0.26)}px Georgia, serif`;
-    g.fillText(`${size.px[0]} × ${size.px[1]} px`, w / 2, h / 2 + big * 1.05);
-    g.fillText(slot.id, w / 2, h - 34);
-  });
-}
-
 /** Where a placement hangs: its centre in the city, and its facing. */
 function hang(
   o: Group | Mesh,
@@ -115,7 +54,7 @@ export default function Museum() {
       const frame = new Mesh(PLANE, FRAME);
       frame.scale.set(size.w + 0.5, size.h + 0.5, 1);
       hang(frame, s.x, s.y, s.z, s.nx, s.nz, 0.04);
-      const tex = placeholder(s);
+      const tex = placeholder(s.id, s.size);
       textures.push(tex);
       // Unlit, like a lit screen: readable in the hall's shade.
       const mat = new MeshBasicMaterial({ map: tex, toneMapped: false });
@@ -167,24 +106,9 @@ export default function Museum() {
 
   // Booked creatives replace the placeholders as their images load.
   useEffect(() => {
-    let cancelled = false;
-    const loader = new TextureLoader();
-    loadAds().then((book) => {
-      for (const [id, c] of Object.entries(book.slots)) {
-        const mat = made.boards.get(id);
-        if (!mat) continue;
-        loader.load(c.image, (tex) => {
-          if (cancelled) return tex.dispose();
-          tex.colorSpace = SRGBColorSpace;
-          tex.anisotropy = 4;
-          made.textures.push(tex);
-          mat.map = tex;
-          mat.needsUpdate = true;
-        });
-      }
-    });
+    const stop = hangAds(made.boards, made.textures);
     return () => {
-      cancelled = true;
+      stop();
       for (const t of made.textures) t.dispose();
       made.root.traverse((o) => {
         const m = o as Mesh;
