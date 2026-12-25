@@ -7,7 +7,12 @@ export const INPUT = {
   /** The pad: right and forward, -1 to 1. */
   x: 0,
   y: 0,
+  /** Held down for now: the whip. */
   run: false,
+  /** The RUN button, on foot or on a horse: on until it is turned off. And in
+   * the water or a boat, where going fast tires: off until it is wanted. */
+  hurry: true,
+  dash: false,
   jump: false,
   /** The same as pressing E, R and H. */
   use: false,
@@ -16,6 +21,14 @@ export const INPUT = {
   /** In the balloon: up (1) or down (-1), while it is pressed. */
   lift: 0,
 };
+
+/** The pad pushed this far, of its radius, is a run; short of it, a walk. */
+const FULL = 0.75;
+/** Whether the thumbs ask for haste. */
+export function hasty(water = false) {
+  const on = water ? INPUT.dash : INPUT.hurry;
+  return INPUT.run || (on && Math.hypot(INPUT.x, INPUT.y) > FULL);
+}
 
 export function releasePad() {
   INPUT.x = 0;

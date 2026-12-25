@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
   useEffect,
@@ -135,6 +136,18 @@ const hold = (set: (on: boolean) => void) => ({
   onLostPointerCapture: () => set(false),
 });
 
+/**
+ * At the touch, not on a click: with a thumb already on the pad, the browser
+ * makes no clicks of what a second finger does. (A click with no pointer is a
+ * screen reader's.)
+ */
+const tap = (act: () => void) => ({
+  onPointerDown: act,
+  onClick: (e: MouseEvent<HTMLButtonElement>) => {
+    if (e.detail === 0) act();
+  },
+});
+
 const HORSE_DOES: Partial<Record<HorseState, string>> = {
   riding: "get down",
   near: "get on",
@@ -158,13 +171,16 @@ export default function TouchControls() {
   const steal = useCrime((s) => s.mark);
   const foe = useCrime((s) => s.foe);
   const armed = useArmed();
-  const [running, setRunning] = useState(false);
+  const [hurry, setHurry] = useState(INPUT.hurry);
+  const [dash, setDash] = useState(INPUT.dash);
   const wet = useSwim((s) => s.wet);
   const talking = useGuide((g) => g.open);
   const mode = usePlay((s) => s.mode);
   const afloat = usePlay((s) => s.afloat);
   const aloft = usePlay((s) => s.aloft);
   const indoors = useHomePanel();
+  const water = wet || afloat;
+  const running = water ? dash : hurry;
   if (!ready || sheet || talking || mode === "table" || indoors) return null;
 
   if (aloft)
@@ -218,9 +234,9 @@ export default function TouchControls() {
           type="button"
           aria-label="Raise your shield"
           className={`${round} size-20 border-[var(--card)] bg-[rgba(47,84,112,0.92)] text-xs text-[var(--card)]`}
-          onPointerDown={() => {
+          {...tap(() => {
             DUEL.guard = true;
-          }}
+          })}
         >
           SHIELD
         </button>
@@ -228,9 +244,9 @@ export default function TouchControls() {
           type="button"
           aria-label="Strike"
           className={`${round} mb-6 size-20 border-[var(--card)] bg-[rgba(142,47,37,0.92)] text-xs text-[var(--card)]`}
-          onPointerDown={() => {
+          {...tap(() => {
             DUEL.strike = true;
-          }}
+          })}
         >
           STRIKE
         </button>
@@ -244,9 +260,9 @@ export default function TouchControls() {
           type="button"
           aria-label={`${armed ? "Strike" : "Punch"} ${foe}`}
           className={`${round} absolute bottom-full right-[5.25rem] mb-[6rem] size-[4.5rem] border-[var(--card)] bg-[rgba(60,20,16,0.9)] text-[var(--card)] short:bottom-0 short:right-full short:mb-0 short:mr-[9rem] short:size-14`}
-          onClick={() => {
+          {...tap(() => {
             CRIME.hit = true;
-          }}
+          })}
         >
           {armed ? "STRIKE" : "PUNCH"}
           <span className="max-w-[3.6rem] truncate short:max-w-[2.7rem] font-sans text-[0.6rem] font-normal opacity-90">
@@ -259,9 +275,9 @@ export default function TouchControls() {
           type="button"
           aria-label={steal}
           className={`${round} absolute bottom-full right-[5.25rem] mb-3 size-[4.5rem] border-[var(--card)] bg-[rgba(142,47,37,0.85)] text-[var(--card)] short:bottom-0 short:right-full short:mb-0 short:mr-[4.75rem] short:size-14`}
-          onClick={() => {
+          {...tap(() => {
             CRIME.press = true;
-          }}
+          })}
         >
           {steal.startsWith("Take")
             ? "TAKE"
@@ -281,9 +297,9 @@ export default function TouchControls() {
         <button
           type="button"
           className={`${round} ${plain} absolute bottom-full right-0 mb-3 size-[4.5rem] short:bottom-0 short:right-full short:mb-0 short:mr-3 short:size-14`}
-          onClick={() => {
+          {...tap(() => {
             INPUT.horse = true;
-          }}
+          })}
         >
           HORSE
           <span className="font-sans text-[0.6rem] font-normal opacity-80">
@@ -295,7 +311,7 @@ export default function TouchControls() {
         <button
           type="button"
           className={`${round} ${plain} size-14`}
-          onClick={() => lifeActions.act({ type: "eat" })}
+          {...tap(() => lifeActions.act({ type: "eat" }))}
         >
           EAT
           <span className="font-sans text-[0.6rem] font-normal opacity-80">
@@ -311,22 +327,27 @@ export default function TouchControls() {
             ? "border-[var(--card)] bg-[var(--terracotta)] text-[var(--card)]"
             : plain
         }`}
-        onClick={() => {
-          INPUT.run = !running;
-          setRunning(!running);
-        }}
+        {...tap(() => {
+          if (water) {
+            INPUT.dash = !dash;
+            setDash(!dash);
+          } else {
+            INPUT.hurry = !hurry;
+            setHurry(!hurry);
+          }
+        })}
       >
-        {wet || afloat ? "FAST" : "RUN"}
+        {water ? "FAST" : "RUN"}
         <span className="font-sans text-[0.6rem] font-normal opacity-80">
           {running ? "on" : "off"}
         </span>
       </button>
       <button
         type="button"
-        className={`${round} ${plain} size-[4.5rem] text-[0.7rem] ${wet || afloat ? "invisible" : ""}`}
-        onPointerDown={() => {
+        className={`${round} ${plain} size-[4.5rem] text-[0.7rem] ${water ? "invisible" : ""}`}
+        {...tap(() => {
           INPUT.jump = true;
-        }}
+        })}
       >
         JUMP
       </button>

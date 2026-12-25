@@ -135,14 +135,19 @@ function Hint({ hint }: { hint: string }) {
         {text}
       </span>
     );
+  const press = () => {
+    if (key === "E") INPUT.use = true;
+    else INPUT.alt = true;
+  };
   return (
     <button
       type="button"
       // Keep the focus off it, or the space bar would press it again.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        if (key === "E") INPUT.use = true;
-        else INPUT.alt = true;
+      onClick={press}
+      // A second finger makes no clicks, while a thumb is on the pad.
+      onPointerDown={(e) => {
+        if (!e.isPrimary) press();
       }}
       className={`${card} ${shape} pointer-events-auto flex items-center gap-2 text-[var(--ink)] transition-transform hover:border-[var(--terracotta)] active:scale-95 touch:min-h-11 touch:border-[var(--terracotta)] touch:bg-[var(--terracotta)] touch:px-5 touch:text-sm touch:text-[var(--card)]`}
     >

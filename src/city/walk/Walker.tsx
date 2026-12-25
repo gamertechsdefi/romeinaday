@@ -104,7 +104,7 @@ import { guide } from "../xeus/guide";
 import { XEUS } from "../xeus/state";
 import Citizen, { newPose } from "./Citizen";
 import { bodiesNow, forgetBodies, meet, stands, TOUCH } from "./contact";
-import { INPUT, releasePad, setTouch } from "./input";
+import { hasty, INPUT, releasePad, setTouch } from "./input";
 import Others from "./Others";
 import { createWalk, loadPhysics, type Walk } from "./physics";
 import { PLAYER, SPAWN } from "./player";
@@ -638,7 +638,7 @@ export default function Walker() {
       dz = 0;
     }
     const fast =
-      (held(KEYS.run) || INPUT.run) && can.canRun && !beaten && !DUEL.fight;
+      (held(KEYS.run) || hasty(wet)) && can.canRun && !beaten && !DUEL.fight;
     const going = Math.hypot(dx, dz) > 0;
     const strokes = stroke(going && wet, fast, dt);
     // Wading is slower the deeper it gets.
@@ -890,7 +890,7 @@ export default function Walker() {
       } else if (BOAT.on) {
         scull(
           len > 0
-            ? { yaw: Math.atan2(dx, dz), hard: held(KEYS.run) || INPUT.run }
+            ? { yaw: Math.atan2(dx, dz), hard: held(KEYS.run) || hasty(true) }
             : null,
           (x, z) =>
             BARGES.every((b) => {
@@ -947,7 +947,7 @@ export default function Walker() {
             ? {
                 yaw: Math.atan2(dx, dz),
                 push: len,
-                run: held(KEYS.run) || INPUT.run,
+                run: held(KEYS.run) || hasty(),
               }
             : null,
           walk.clearance(s.x, s.y + 1.1, s.z, hx, 0, hz, look),
