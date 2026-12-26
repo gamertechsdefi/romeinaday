@@ -9,10 +9,11 @@ import { useCrime } from "../crime/state";
 import { useLife } from "../life/store";
 import { usePlay } from "../play/state";
 import { useCity } from "../state/store";
-import { useTouch } from "../walk/input";
+import { INPUT, useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import Commentator from "./Commentator";
-import Line from "./Line";
+import { Key } from "./Hints";
+import Line, { LineButton } from "./Line";
 import { card } from "./styles";
 
 /** From this near, metres, passers-by are told what is on. */
@@ -82,6 +83,8 @@ export default function ArenaHud() {
   }, [ready]);
 
   const touch = useTouch();
+  // In a seat there is a button for it already.
+  const seated = useCity((s) => s.walkHint === "E · Leave the show");
 
   // The commentator is there from the start: the first tap lets him speak.
   const inside = ready && !!shown?.inside;
@@ -101,6 +104,15 @@ export default function ArenaHud() {
             </span>
             {shown.line}
           </span>
+          {shown.inside && !seated && (
+            <LineButton
+              onPress={() => {
+                INPUT.leave = true;
+              }}
+            >
+              Leave
+            </LineButton>
+          )}
         </Line>
         <div className="pointer-events-none absolute right-3 top-[13.25rem] short:top-[9.5rem] [&_button]:mt-0">
           <Commentator inside={inside} />
@@ -126,6 +138,19 @@ export default function ArenaHud() {
           </p>
         )}
         <Commentator inside={inside} />
+        {shown.inside && (
+          <button
+            type="button"
+            // Keep the focus off it, or the space bar would press it again.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              INPUT.leave = true;
+            }}
+            className="pointer-events-auto ml-1.5 mt-1.5 inline-flex items-center gap-1.5 rounded border border-[var(--line)] bg-[var(--parchment)] px-2.5 py-1 text-xs font-medium hover:border-[var(--terracotta)]"
+          >
+            <Key>L</Key> Leave the show
+          </button>
+        )}
       </div>
     </div>
   );

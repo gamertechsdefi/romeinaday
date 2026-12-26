@@ -9,7 +9,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Server, Socket } from "socket.io";
-import { type VenueId, venueBy, venueIn } from "../src/city/arena/venues";
+import { type VenueId, venueAbout, venueIn } from "../src/city/arena/venues";
 import { floorHint } from "../src/city/artifact/plan";
 import { AIR_SPEED } from "../src/city/balloon/place";
 import { inBaths, MENDS, poolAt } from "../src/city/baths/plan";
@@ -24,9 +24,17 @@ import {
   softened,
 } from "../src/city/crime/kit";
 import {
+  DODGE_GAP_S,
+  DODGE_S,
+  HARDEST,
+  isMove,
+  MOVES,
+  type MoveId,
+  OPENED_S,
+} from "../src/city/crime/moves";
+import {
   BEATEN_TO,
   BLEEDS_S,
-  BLOW_GAP_S,
   BLOW_REACH,
   CARRIED_S,
   COMES_ROUND,
@@ -56,6 +64,7 @@ import {
   STREET_BLOW,
   slain,
   TAKE_BACK_S,
+  TIMES,
   WAKES_WITH,
   WATCH_BLOW,
 } from "../src/city/crime/rules";
@@ -85,6 +94,7 @@ import {
   cityStop as destinationInCity,
 } from "../src/city/life/travel";
 import {
+  type BlowEnd,
   type Brawl,
   CHAT_GAP,
   CHAT_MAX,
@@ -138,8 +148,10 @@ type Sock = Socket<ClientToServer, ServerToClient>;
 
 /** Faster than anyone runs, with room for a fall or a missed packet. */
 const MAX_SPEED = 9;
-/** And than any horse, for those who have one. */
-const MAX_RIDE = 15;
+/** And than any horse, for those who have one (GALLOP, src/city/ride/horse.ts). */
+const MAX_RIDE = 18;
+/** Blows may come this much sooner than they can be struck: only the network. */
+const EARLY = 0.8;
 /** And than the balloon, with the wind behind it. */
 const MAX_AIR = AIR_SPEED * 1.3;
 const SLACK = 4;
@@ -148,7 +160,10 @@ const BRAWLS: Brawl[] = [
   "hit",
   "kill",
   "hurt",
+  "hurtheavy",
+  "hurtguard",
   "watch",
+  "watchguard",
   "guard",
   "fell",
   "ram",
@@ -213,6 +228,12 @@ type Player = {
   /** When they were last struck, and last struck someone. */
   hurtAt: number;
   struckAt: number;
+  /** What that blow was. On guard now; and no guard until, and out of a
+   * blow's way until then, ms. */
+  struckBy: MoveId;
+  guard: boolean;
+  openTo: number;
+  dodgedAt: number;
   /** Whom they have struck, by account: when, and whether they began it. */
   fought: Map<string, { at: number; began: boolean }>;
   /** Blows at passers-by since the last one died; and when one last hit back. */
@@ -674,7 +695,8 @@ export function startGame(
   /** Those near see them go down. */
   function seenFalling(p: Player) {
     for (const q of p.instance?.players ?? [])
-      if (q.near.has(p)) q.socket.emit("blow", "", p.publicId, 0, null);
+      if (q.near.has(p))
+        q.socket.emit("blow", "", p.publicId, 0, null, "quick", "hit");
   }
 
   /** What `p` has of other players' goes back to those still in the city. */
@@ -812,15 +834,28 @@ export function startGame(
     if (!p.life || !p.instance) return "Not in the city";
     const t = Date.now();
     if (p.cellUntil > t || p.asleep || p.watching) return "";
-    if (what === "hurt" || what === "watch") {
-      const watch = what === "watch";
+    if (
+      what === "hurt" ||
+      what === "hurtheavy" ||
+      what === "hurtguard" ||
+      what === "watch" ||
+      what === "watchguard"
+    ) {
+      const watch = what === "watch" || what === "watchguard";
+      const times =
+        what === "watch"
+          ? 1
+          : TIMES[what === "watchguard" ? "hurtguard" : what];
       // Several of the watch can be at it at once.
       if (t - p.mauledAt < (watch ? 180 : 500)) return "";
       if (watch && (p.life.heat <= 0 || p.bleeds > 0)) return "";
       p.mauledAt = t;
       p.hurtAt = t;
       const law = watch ? justice(p.life.heat) : null;
-      const blow = softened(p.life.kit, watch ? WATCH_BLOW : STRANGER_BLOW);
+      const blow = softened(
+        p.life.kit,
+        (watch ? WATCH_BLOW : STRANGER_BLOW) * times,
+      );
       const least = law === "beating" ? Math.min(p.health, BEATEN_TO) : 0;
       p.health = Math.max(least, p.health - blow);
       p.socket.emit("health", p.health);
@@ -847,21 +882,31 @@ export function startGame(
     if (p.life.carrying || p.life.basket) return "Your hands are full";
     if (floorHint(p.pos.x, p.pos.z) !== undefined) return "Not in here";
     if (swims(p.pos.y)) return "Not in the water";
-    if (t - p.struckAt < BLOW_GAP_S * 850) return "";
+    if (t - p.struckAt < MOVES.quick.gap * EARLY * 1000) return "";
     // No one falls to the first blow, unless a horse was there before it.
     if (
       what === "kill" &&
       !p.life.horse &&
-      p.beat + 1 < Math.ceil(HEALTH / (blowOf(p.life.kit) * STREET_BLOW))
+      p.beat + 1 <
+        Math.ceil(HEALTH / (blowOf(p.life.kit) * STREET_BLOW * HARDEST) - 0.01)
     )
       return "";
     p.struckAt = t;
+    p.struckBy = "quick";
     p.movedAt = t;
     p.crimeAt = t;
     p.beat = what === "kill" ? 0 : p.beat + 1;
     for (const q of p.instance.players)
       if (q.near.has(p))
-        q.socket.emit("blow", p.publicId, "", 1, p.life.kit.weapon);
+        q.socket.emit(
+          "blow",
+          p.publicId,
+          "",
+          1,
+          p.life.kit.weapon,
+          "quick",
+          "hit",
+        );
     const wanted =
       what === "kill" || what === "fell"
         ? slain(p.life)
@@ -894,18 +939,38 @@ export function startGame(
     return null;
   }
 
+  /** What `o` makes of a blow from `p`. */
+  function meets(p: Player, o: Player, move: MoveId, t: number): BlowEnd {
+    if (t - o.dodgedAt < DODGE_S * 1000 + 150) return "dodged";
+    if (!o.guard || t < o.openTo) return "hit";
+    const dx = p.pos.x - o.pos.x;
+    const dz = p.pos.z - o.pos.z;
+    // No guard behind one's back; and none against a kick.
+    if (dx * Math.sin(o.pos.yaw) + dz * Math.cos(o.pos.yaw) < 0) return "hit";
+    if (move !== "kick") return "guarded";
+    o.openTo = t + OPENED_S * 1000;
+    return "hit";
+  }
+
   /** A blow from `p` lands on `o`. */
-  function blow(p: Player, o: Player) {
-    if (!p.life || !o.life || !p.instance) return;
+  function blow(p: Player, o: Player, move: MoveId): BlowEnd {
+    if (!p.life || !o.life || !p.instance) return "dodged";
     const t = Date.now();
+    const how = meets(p, o, move, t);
+    const times =
+      how === "dodged" ? 0 : MOVES[move][how === "hit" ? "harm" : "guarded"];
     const fair = owes(o, p);
     p.struckAt = t;
+    p.struckBy = move;
     p.movedAt = t;
     // Once they have begun it, it stays begun until the fight has cooled.
     const f = p.fought.get(o.account);
     const began = !fair || (!!f?.began && t - f.at < FAIR_S * 1000);
     p.fought.set(o.account, { at: t, began });
-    o.health = Math.max(0, o.health - softened(o.life.kit, blowOf(p.life.kit)));
+    o.health = Math.max(
+      0,
+      o.health - softened(o.life.kit, blowOf(p.life.kit) * times),
+    );
     o.hurtAt = t;
     if (!fair) {
       p.crimeAt = t;
@@ -925,8 +990,11 @@ export function startGame(
           o.publicId,
           o.health,
           p.life.kit.weapon,
+          move,
+          how,
         );
     if (o.health === 0) kill(o, p, fair);
+    return how;
   }
 
   /** `o` is dead: `p` has what they carried, and they wake at home. */
@@ -1272,6 +1340,10 @@ export function startGame(
           health: HEALTH,
           hurtAt: 0,
           struckAt: 0,
+          struckBy: "quick",
+          guard: false,
+          openTo: 0,
+          dodgedAt: 0,
           fought: new Map(),
           beat: 0,
           mauledAt: 0,
@@ -1545,8 +1617,8 @@ export function startGame(
         const far = Math.hypot(m.x - p.pos.x, m.z - p.pos.z);
         // At a show a player may be taken straight to a seat, and out.
         const shown = () => {
-          const at = venueBy(p.pos.x, p.pos.z);
-          return at !== null && at === venueBy(m.x, m.z);
+          const at = venueAbout(p.pos.x, p.pos.z);
+          return at !== null && at === venueAbout(m.x, m.z);
         };
         const most = p.sport.air?.on
           ? MAX_AIR
@@ -1722,8 +1794,24 @@ export function startGame(
       reply({ ok: true });
     });
 
-    socket.on("strike", (id, reply) => {
-      if (typeof reply !== "function") return;
+    socket.on("stance", (how) => {
+      const p = me;
+      if (!p?.life || !p.instance || p.watching) return;
+      const t = Date.now();
+      if (how === "dodge") {
+        if (t - p.dodgedAt < DODGE_GAP_S * EARLY * 1000) return;
+        p.dodgedAt = t;
+        p.guard = false;
+      } else if (how === "guard" || how === "open") {
+        if (p.guard === (how === "guard")) return;
+        p.guard = how === "guard";
+      } else return;
+      for (const q of p.instance.players)
+        if (q.near.has(p)) q.socket.volatile.emit("stance", p.publicId, how);
+    });
+
+    socket.on("strike", (id, move, reply) => {
+      if (typeof reply !== "function" || !isMove(move)) return;
       const p = me;
       if (!p?.life || !p.instance)
         return reply({ ok: false, reason: "Not in the city" });
@@ -1733,12 +1821,12 @@ export function startGame(
       if (p.cellUntil > t || p.asleep || p.watching)
         return reply({ ok: false, reason: "Not now" });
       // A little early is only the network.
-      if (t - p.struckAt < BLOW_GAP_S * 850)
+      if (t - p.struckAt < MOVES[p.struckBy].gap * EARLY * 1000)
         return reply({ ok: false, reason: "" });
       const reason = spared(p, o, BLOW_REACH);
       if (reason) return reply({ ok: false, reason });
-      blow(p, o);
-      reply({ ok: true, data: { left: o.health } });
+      const how = blow(p, o, move);
+      reply({ ok: true, data: { left: o.health, how } });
     });
 
     socket.on("brawl", (what, reply) => {

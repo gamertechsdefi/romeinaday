@@ -7,6 +7,7 @@
  * draws what the server tells it: its life, and the other players nearby.
  */
 import type { WeaponId } from "../crime/kit";
+import type { MoveId, Stance } from "../crime/moves";
 import type { Table } from "../dice/rules";
 import type {
   Action,
@@ -65,17 +66,24 @@ export type Move = {
 };
 
 /** A blow at a passer-by, the one that kills, or one of theirs landing; one of
- * the watch's landing, a blow at a watchman, or the one that fells him. */
+ * the watch's landing, a blow at a watchman, or the one that fells him. Of
+ * those landing on the player there are heavy ones, and some they guarded. */
 export type Brawl =
   | "hit"
   | "kill"
   | "hurt"
+  | "hurtheavy"
+  | "hurtguard"
   | "watch"
+  | "watchguard"
   | "guard"
   | "fell"
   /** Ridden down by their horse, and killed by it. */
   | "ram"
   | "ramkill";
+
+/** What became of a blow between players. */
+export type BlowEnd = "hit" | "guarded" | "dodged";
 
 /** Something to play at: what the browser asks for… */
 export type Ask =
@@ -186,7 +194,13 @@ export type ClientToServer = {
   ) => void;
   play: (ask: Ask, reply: (a: Ack<Told>) => void) => void;
   /** A blow at another player; what health it leaves them. */
-  strike: (id: string, reply: (a: Ack<{ left: number }>) => void) => void;
+  strike: (
+    id: string,
+    move: MoveId,
+    reply: (a: Ack<{ left: number; how: BlowEnd }>) => void,
+  ) => void;
+  /** On guard, or springing aside: for the others, and for their blows. */
+  stance: (how: Stance) => void;
   /** Among passers-by, who are each browser's own. */
   brawl: (what: Brawl, reply: (a: Ack) => void) => void;
   chat: (text: string) => void;
@@ -221,7 +235,10 @@ export type ServerToClient = {
     to: string,
     left: number,
     weapon: WeaponId | null,
+    move: MoveId,
+    how: BlowEnd,
   ) => void;
+  stance: (id: string, how: Stance) => void;
   /** Home in the swimming race: the time, the place, and the prize. */
   swam: (seconds: number, place: number, prize: number) => void;
   /** The same for the chariot race. */

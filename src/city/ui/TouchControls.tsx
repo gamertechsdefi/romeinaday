@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { DUEL } from "../arena/duel";
+import { HANDS } from "../crime/moves";
 import { CRIME, useCrime } from "../crime/state";
 import { useHomePanel } from "../homes/state";
 import { lifeActions, useLife } from "../life/store";
@@ -31,8 +31,8 @@ const CHANGED_MS = 280;
 /** Bread is offered on a button from here down, of 100. */
 const HUNGRY = 45;
 const HURT = 60;
-/** The walker's words to someone in a seat. */
-const SEATED = "Move to stand up";
+/** The walker's words to someone in a seat, at a show or elsewhere. */
+const SEATED = ["Move to stand up", "E · Leave the show"];
 
 /**
  * Touch play is on from the start where a finger is the main pointer, and
@@ -171,6 +171,7 @@ const PLACES = {
   upper: "bottom-[5.5rem] right-0 size-[3.75rem]",
   upper2: "bottom-[4.5rem] right-[4.5rem] size-[3.75rem]",
   side: "bottom-0 right-[10rem] size-[3.25rem]",
+  far: "bottom-[4.25rem] right-[9.1rem] size-[3.25rem]",
 };
 
 function Slot({
@@ -203,7 +204,7 @@ function Slot({
     buzz();
     does.act?.();
   };
-  const small = place === "side";
+  const small = place === "side" || place === "far";
   return (
     <button
       type="button"
@@ -396,6 +397,48 @@ export default function TouchControls() {
       }
     : null;
 
+  // The same in the street and on the sand.
+  const blow = (sub?: string): Does => ({
+    id: "hit",
+    word: armed || mode === "fight" ? "STRIKE" : "PUNCH",
+    sub: sub ?? "hold: heavy",
+    sign: armed || mode === "fight" ? "sword" : "fist",
+    label: `${armed || mode === "fight" ? "Strike" : "Punch"} ${foe ?? ""}: hold for a heavy blow`,
+    tone: "bad",
+    hold: (on) => {
+      if (on) HANDS.fresh = true;
+      INPUT.hit = on;
+    },
+  });
+  const kick: Does = {
+    id: "kick",
+    word: "KICK",
+    sign: "boot",
+    label: "Kick: it breaks a guard",
+    act: () => {
+      HANDS.kick = true;
+    },
+  };
+  const block: Does = {
+    id: "block",
+    word: mode === "fight" ? "SHIELD" : "BLOCK",
+    sign: "shield",
+    label: `${mode === "fight" ? "Shield" : "Guard"} up: keep it pressed`,
+    tone: "blue",
+    hold: (on) => {
+      INPUT.guard = on;
+    },
+  };
+  const dodge: Does = {
+    id: "dodge",
+    word: "DODGE",
+    sign: "run",
+    label: "Spring aside, the way you are going",
+    act: () => {
+      HANDS.dodge = true;
+    },
+  };
+
   let pad: Pad;
   if (aloft) {
     const lift = (way: 1 | -1) => (on: boolean) => {
@@ -437,50 +480,42 @@ export default function TouchControls() {
     };
   else if (mode === "fight")
     pad = {
+      big: blow(),
+      second: block,
+      upper: kick,
+      upper2: dodge,
+      side: other,
+    };
+  // In a seat: moving stands them up again, or this does.
+  else if (hint && SEATED.includes(hint))
+    pad = {
       big: {
-        id: "strike",
-        word: "STRIKE",
-        sign: "sword",
-        label: "Strike",
-        tone: "bad",
+        id: "stand",
+        word: "STAND",
+        sign: "up",
+        label: "Stand up",
         act: () => {
-          DUEL.strike = true;
+          INPUT.jump = true;
         },
       },
-      second: {
-        id: "shield",
-        word: "SHIELD",
-        sign: "shield",
-        label: "Raise your shield",
-        tone: "blue",
-        act: () => {
-          DUEL.guard = true;
-        },
-      },
+      upper: here,
       upper2: other,
     };
-  // In a seat: moving stands them up again.
-  else if (hint === SEATED) pad = { upper2: other };
   else if (water) pad = { big: haste, upper: here, upper2: other, side: eat };
   else if (rough)
     pad = {
-      big: {
-        id: "hit",
-        word: armed ? "STRIKE" : "PUNCH",
-        sub: foe ?? undefined,
-        sign: armed ? "sword" : "fist",
-        label: `${armed ? "Strike" : "Punch"} ${foe ?? ""}`,
-        tone: "bad",
-        idle: !foe,
-        act: () => {
-          CRIME.hit = true;
-        },
-      },
-      second: haste,
-      upper: theft ?? here,
-      upper2: jump,
-      // On a horse, getting down comes first: a purse can't be reached.
-      side: horse === "riding" ? ride : ((theft && here) ?? eat ?? ride),
+      big: blow(foe ?? undefined),
+      // Only the hands are free on a horse, and getting down comes first: a
+      // purse can't be reached.
+      ...(horse === "riding"
+        ? { second: haste, upper: here, upper2: jump, side: ride }
+        : {
+            second: block,
+            upper: kick,
+            upper2: dodge,
+            side: here ?? eat ?? ride,
+            far: theft ?? (here ? eat : null),
+          }),
     };
   else
     pad = {

@@ -6,6 +6,7 @@ import { useEffect, useMemo } from "react";
 import { Group } from "three";
 import { SAND } from "../landmarks/colosseumPlan";
 import { CITIZEN_URL, kitFor } from "../walk/body";
+import { stands } from "../walk/contact";
 import { PLAYER } from "../walk/player";
 import { fightOf } from "./bout";
 import { DUEL, foePose } from "./duel";
@@ -59,6 +60,11 @@ export default function Opponent() {
     root.position.set(at.x, at.y - SAND, at.z);
     root.rotation.y = -at.rot;
     equip(body, fight?.foe ?? TRAINER);
+    // Waiting, he is as solid as anyone; in a bout the walker sees to it.
+    if (!fight) {
+      const w = at.toWorld(WAITING.x, WAITING.z);
+      stands("trainer", w.x, at.y, w.z, { pushes: false });
+    }
     drive(body, fight ? foePose() : WAITING, Math.min(delta, 0.1));
   });
   return <primitive object={made.root} />;

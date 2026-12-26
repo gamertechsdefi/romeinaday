@@ -46,9 +46,19 @@ const DRIVING = [
   ["S", "hold them in"],
 ] as const;
 const FIGHTING = [
-  ["Space", "raise your shield"],
-  ["X", "strike"],
+  ["Space", "hold your shield up"],
+  ["X", "strike (hold: heavy)"],
+  ["C", "kick his shield aside"],
+  ["Z", "dodge"],
   ["W A S D", "step"],
+] as const;
+/** All that is said of the rest, with somebody within reach. */
+const BUSY = ["W A S D", "Shift", "H"];
+/** On foot, then. */
+const BRAWLING = [
+  ["C", "kick"],
+  ["V", "guard"],
+  ["Z", "dodge"],
 ] as const;
 const ROWING = [
   ["W A S D", "scull"],
@@ -100,8 +110,10 @@ export function KeyHelp({ className = "" }: { className?: string }) {
           : aloft
             ? FLYING
             : null;
+  // Within reach of someone, the row is for that.
+  const near = foe ? base.filter(([k]) => BUSY.includes(k)) : base;
   const keys = own ?? [
-    ...(wet ? base.filter(([k]) => k !== "Space") : base).map(([k, does]) =>
+    ...(wet ? base.filter(([k]) => k !== "Space") : near).map(([k, does]) =>
       wet && k === "Shift"
         ? (["Shift", "swim fast"] as const)
         : wet && does === "walk"
@@ -109,7 +121,10 @@ export function KeyHelp({ className = "" }: { className?: string }) {
           : ([k, does] as const),
     ),
     ...(steal ? [["G", steal[0].toLowerCase() + steal.slice(1)] as const] : []),
-    ...(foe ? [["X", `${armed ? "strike" : "punch"} ${foe}`] as const] : []),
+    ...(foe
+      ? [["X", `${armed ? "strike" : "punch"} ${foe} (hold: heavy)`] as const]
+      : []),
+    ...(foe && horse !== "riding" ? BRAWLING : []),
   ];
   return (
     <ul className={`flex flex-wrap gap-x-3 gap-y-1.5 ${className}`}>

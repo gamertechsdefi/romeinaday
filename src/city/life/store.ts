@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { floorHint } from "../artifact/plan";
+import type { MoveId, Stance } from "../crime/moves";
 import {
   beaten,
   died,
@@ -12,6 +13,7 @@ import {
   forgetCrime,
   handIn,
   hitThem,
+  note,
   setHealth,
   thief,
   toCells,
@@ -27,6 +29,7 @@ import {
   serverNow,
   setServerOffset,
   setWatching,
+  stance,
 } from "../net/presence";
 import {
   type Ask,
@@ -244,6 +247,7 @@ function connect() {
   s.on("health", setHealth);
   s.on("died", died);
   s.on("blow", blow);
+  s.on("stance", stance);
   s.on("swam", (...how) => {
     for (const l of raceOver) l(...how);
   });
@@ -461,12 +465,20 @@ export const lifeActions = {
   },
 
   /** A blow at another player. */
-  strike(id: string, name: string) {
+  strike(id: string, name: string, move: MoveId) {
     if (!state.living || state.asleep) return;
-    gameSocket().emit("strike", id, (a) => {
-      if (a.ok) hitThem(name, a.data.left);
-      else if (a.reason) toast(a.reason, undefined, true);
+    gameSocket().emit("strike", id, move, (a) => {
+      if (a.ok) {
+        hitThem(name, a.data.left);
+        if (a.data.how === "guarded")
+          note("On their guard: kick it down, or strike harder", 1800);
+      } else if (a.reason) toast(a.reason, undefined, true);
     });
+  },
+
+  /** On guard, off it, or springing aside. */
+  stance(how: Stance) {
+    if (state.living && !state.asleep) gameSocket().emit("stance", how);
   },
 
   /** Among the crowd: a blow at a passer-by, one killed, or one of theirs

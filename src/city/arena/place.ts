@@ -11,6 +11,7 @@ import {
   locate,
   TIERS,
 } from "../landmarks/colosseumPlan";
+import { SPAWN } from "../walk/player";
 import type { Seat } from "../walk/seats";
 import { groundAt } from "../world/heightfield";
 
@@ -48,6 +49,12 @@ function within(x: number, z: number, out: number) {
 }
 /** Inside the Colosseum: anywhere within its outer arcade, on any floor. */
 export const inArena = (x: number, z: number) => within(x, z, 2);
+/** Outside again: on the square before it, where a walk begins. */
+export const outsideArena = () => ({
+  x: SPAWN.x,
+  z: SPAWN.z,
+  yaw: Math.atan2(HERE.x - SPAWN.x, HERE.z - SPAWN.z),
+});
 /** In it, or in the street round it. */
 export function byArena(x: number, z: number) {
   return within(x, z, 14);

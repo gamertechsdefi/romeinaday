@@ -4,8 +4,8 @@
  * browser and the game server alike.
  *
  * What the city watch does goes by the stars: beaten down and jailed, beaten
- * half dead, or killed. Players can kill one another too. No blood is shown,
- * and the dead wake at home with empty hands.
+ * half dead, or killed. Players can kill one another too, and wounds bleed
+ * (fx/blood.ts); the dead wake at home with empty hands.
  */
 
 /** "Heat" runs from 0 to 100; each star on the screen is this much. */
@@ -55,13 +55,12 @@ export const DAILY = 60;
 /**
  * Between players: blows. From another player everything they carry is taken,
  * purse and bread, whether by a quick hand or off the fallen. The dead wake at
- * home; nothing worse is shown than a fall.
+ * home. What each kind of blow does and how long it takes is in moves.ts.
  */
 export const HEALTH = 100;
 /** A bare fist's; weapons do more (kit.ts). */
 export const BLOW = 14;
-/** Seconds between blows, and how near, metres. */
-export const BLOW_GAP_S = 0.85;
+/** How near, metres. */
 export const BLOW_REACH = 2;
 /** Left alone this long, seconds, wounds close at so much a second. */
 export const HEAL_AFTER_S = 8;
@@ -70,6 +69,8 @@ export const HEALS = 8;
 export const STREET_BLOW = 1.6;
 /** What a passer-by's blow does; they hit back, but not as hard. */
 export const STRANGER_BLOW = 12;
+/** The same for a heavy one, and one that lands on a guard: so many times. */
+export const TIMES = { hurt: 1, hurtheavy: 1.6, hurtguard: 0.25 } as const;
 /** Gone in the middle of a fight, the body stays in the street this long. */
 export const LINGER_S = 8;
 export const FIGHT_S = 15;

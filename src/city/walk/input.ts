@@ -20,6 +20,11 @@ export const INPUT = {
   use: false,
   alt: false,
   horse: false,
+  /** Out of the show, as L does. */
+  leave: false,
+  /** Kept down: a blow being made ready, and a guard. */
+  hit: false,
+  guard: false,
   /** In the balloon: up (1) or down (-1), while it is pressed. */
   lift: 0,
 };
@@ -36,6 +41,8 @@ export function releasePad() {
   INPUT.x = 0;
   INPUT.y = 0;
   INPUT.lift = 0;
+  INPUT.hit = false;
+  INPUT.guard = false;
 }
 
 let touch = false;

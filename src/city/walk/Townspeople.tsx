@@ -74,7 +74,7 @@ import {
 import { carry } from "./carry";
 import { bodiesNow, GIRTH, stands, TOUCH, takeKnocks } from "./contact";
 import { FACES } from "./faces";
-import { fists } from "./fists";
+import { type Fighting, fight, PLAYS } from "./fists";
 import {
   BEARERS,
   HAUL_MOST,
@@ -222,10 +222,11 @@ function whereNow(i: number, a: Agent, time: number) {
 
 type Slot = {
   /** The body and its bones, for posing by hand. */
-  body: Parameters<typeof fists>[0];
+  body: Parameters<typeof fight>[0];
   /** Fists up, 0..1; and seconds into a punch. */
   guard: number;
   punch: number;
+  how: Fighting;
   blows: number;
   fall: number;
   build: Build;
@@ -801,6 +802,16 @@ function makeSlot(kit: Kit, build: Build): Slot {
     body: { model: body, bone },
     guard: 0,
     punch: PUNCH,
+    how: {
+      guard: 0,
+      block: 0,
+      wind: 0,
+      move: "quick",
+      t: 9,
+      run: 0,
+      armed: false,
+      still: 0,
+    },
     blows: 0,
     fall: 0,
     build,
@@ -1785,8 +1796,24 @@ export default function Townspeople({ walk }: { walk: Walk }) {
         s.blows = foe.blows;
         s.punch = 0;
       } else s.punch += dt;
-      s.guard +=
-        (Number(foe?.mode === "fight") - s.guard) * Math.min(1, dt * 8);
+      const fights = foe?.mode === "fight";
+      const { how } = s;
+      const toward = (was: number, now: number) =>
+        was + (now - was) * Math.min(1, dt * 14);
+      s.guard += (Number(fights) - s.guard) * Math.min(1, dt * 8);
+      how.guard = s.guard;
+      how.block = toward(how.block, Number(fights && foe.guard > 0));
+      how.wind = toward(how.wind, fights ? foe.wind : 0);
+      how.still = toward(how.still, Number(fights && foe.speed < 0.5));
+      if (foe) {
+        how.move = foe.move;
+        how.run = foe.blows;
+        // Sent reeling: bent, and swaying.
+        if (foe.reels > 0 && !lies) {
+          s.model.rotation.x += 0.2 * Math.min(1, foe.reels * 3);
+          s.model.rotation.z = 0.12 * Math.sin(foe.reels * 11);
+        }
+      }
 
       // Gladiators drill: on guard, then a stroke now and then.
       if (a.role === "gladiator" && !p.moving) {
@@ -1821,7 +1848,8 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       if (close || (frame + s.agent) % 2 === 0) {
         s.mixer.update(s.owed);
         s.owed = 0;
-        fists(s.body, s.guard, s.punch / PUNCH, s.blows % 2 === 1);
+        how.t = lies ? 9 : s.punch / PLAYS[how.move];
+        fight(s.body, how);
       }
     }
   });

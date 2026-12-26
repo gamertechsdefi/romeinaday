@@ -3,8 +3,11 @@
  * where the other man is, who comes after them over the sand. Plain fields
  * for the frame loop; what the screen shows is in play/state.ts.
  */
+import { dodging, HANDS, type MoveId } from "../crime/moves";
+import { bleed } from "../fx/blood";
 import {
   type Blow,
+  canRaise,
   DRAWS,
   type Fight,
   judge,
@@ -12,8 +15,9 @@ import {
   OPENS,
   type Press,
   type Score,
-  SHIELD_S,
-  STROKE_GAP,
+  STROKES,
+  type Struck,
+  shields,
   TIME,
 } from "./bout";
 import { RING, type RingId } from "./ring";
@@ -26,11 +30,18 @@ export const DUEL = {
   from: 0,
   log: [] as Press[],
   score: null as Score | null,
-  /** Pressed: taken by the next frame. */
-  strike: false,
+  /** The shield is wanted: pressed just now, or kept down. */
   guard: false,
-  /** When the last stroke was made, by the clock the body goes by, ms. */
+  held: false,
+  /** When the last stroke was made, by the clock the body goes by, ms; what
+   * it was; and when one last fell short, seconds into it. */
   struckAt: 0,
+  move: "quick" as MoveId,
+  short: -9,
+  /** As far as the blows have been looked at, seconds; and how many of those
+   * struck have been shown. */
+  to: 0,
+  told: 0,
   /** The other man, in the ring's own frame. */
   foe: { x: 4, z: 0, yaw: -Math.PI / 2, speed: 0 },
 };
@@ -47,8 +58,12 @@ export function beginDuel(ring: RingId, fight: Fight) {
     from: performance.now(),
     log: [],
     score: null,
-    strike: false,
     guard: false,
+    held: false,
+    struckAt: 0,
+    short: -9,
+    to: 0,
+    told: 0,
     foe: { x: 5, z: 0, yaw: -Math.PI / 2, speed: 0 },
   });
 }
@@ -78,28 +93,33 @@ export function duelStep(x: number, z: number, dt: number) {
   const t = duelTime();
   const me = RING[ring].toLocal(x, z);
   const live = !DUEL.score || DUEL.score.over === null;
-  if (live && t > OPENS) {
-    if (DUEL.strike && t - strokeAt() >= STROKE_GAP) {
-      press("strike", t);
-      DUEL.struckAt = Date.now();
-    }
-    if (DUEL.guard) press("guard", t);
-  }
-  DUEL.strike = false;
-  DUEL.guard = false;
-
   const dx = me.x - foe.x;
   const dz = me.z - foe.z;
   const d = Math.hypot(dx, dz) || 1;
   const near = blowNear(fight, t);
-  // Out of his reach as it lands: a miss.
-  if (live && near && !near.feint && t >= near.at && d > REACH) {
-    const said = DUEL.log.some(
-      (p) => p.k === "away" && Math.abs(p.t - near.at) < 0.1,
-    );
-    if (!said && t - near.at < 0.1) press("away", near.at);
+  // Out of his reach as it lands, or springing clear of it: a miss.
+  if (live && (d > REACH || dodging()))
+    for (const b of fight.blows)
+      if (!b.feint && b.at > DUEL.to && b.at <= t) press("away", b.at);
+  DUEL.to = t;
+  if (live && t > OPENS) {
+    if (HANDS.move && Date.now() >= DUEL.struckAt + gapOf(DUEL.move) * 1000) {
+      const kind = HANDS.move === "quick" ? "strike" : HANDS.move;
+      DUEL.struckAt = Date.now();
+      DUEL.move = HANDS.move;
+      // From too far off it only cuts the air.
+      if (d > REACH + 0.15) DUEL.short = t;
+      else press(kind, t);
+    }
+    const wants = DUEL.guard || DUEL.held;
+    if (wants && canRaise(DUEL.log, t)) press("guard", t);
+    if (!DUEL.held && DUEL.log.findLast(isShield)?.k === "guard")
+      press("lower", t);
   }
+  DUEL.guard = false;
   DUEL.score = judge(fight, DUEL.log, Math.min(TIME, t));
+  for (const w of DUEL.score.struck.slice(DUEL.told)) shows(w, me, d);
+  DUEL.told = DUEL.score.struck.length;
 
   const s = DUEL.score;
   const swings = !!near && Math.abs(t - near.at) < 0.35;
@@ -111,11 +131,37 @@ export function duelStep(x: number, z: number, dt: number) {
   const by = Math.max(-most, Math.min(most, (d - want) * Math.min(1, dt * 6)));
   foe.x += (dx / d) * by;
   foe.z += (dz / d) * by;
+  // His back to the wall, he goes no further.
+  RING[ring].hold(foe, 1.1);
   foe.speed = dt > 0 ? by / dt : 0;
   const yaw = Math.atan2(dx, dz);
   foe.yaw +=
     Math.atan2(Math.sin(yaw - foe.yaw), Math.cos(yaw - foe.yaw)) *
     (1 - Math.exp(-dt * 8));
+}
+
+const gapOf = (move: MoveId) => STROKES[move === "quick" ? "strike" : move].gap;
+const isShield = (p: Press) => p.k === "guard" || p.k === "lower";
+
+/** A blow that has just landed: what is seen of it. */
+function shows(w: Struck, me: { x: number; z: number }, d: number) {
+  const { ring, foe } = DUEL;
+  if (!ring || w.result !== "hit") return;
+  const r = RING[ring];
+  const mine = w.by === "me";
+  const to = mine ? foe : me;
+  const s = (mine ? 1 : -1) / d;
+  const a = r.toWorld(0, 0);
+  const b = r.toWorld((foe.x - me.x) * s, (foe.z - me.z) * s);
+  const nx = b.x - a.x;
+  const nz = b.z - a.z;
+  const at = r.toWorld(to.x, to.z);
+  // The school's swords are of wood.
+  const much = (ring === "school" ? 0.35 : 0.8) * (w.counts > 1 ? 1.5 : 1);
+  bleed(at.x - nx * 0.16, r.y + 1.2, at.z - nz * 0.16, nx, nz, much, r.y);
+  if (mine) return;
+  HANDS.px += nx * 2.4;
+  HANDS.pz += nz * 2.4;
 }
 
 const bump = (u: number) => (u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u) ** 2);
@@ -171,19 +217,18 @@ export function foePose(): Pose {
 /** The player's shield, 0..1. */
 export function shieldNow() {
   const t = duelTime();
-  const up = DUEL.log.findLast((p) => p.k === "guard");
+  // The same that is judged by: up on the screen is up.
+  const up = shields(DUEL.log).at(-1);
   if (!up) return 0;
-  const u = t - up.t;
-  return u < SHIELD_S ? ease(u / 0.12) : 1 - ease((u - SHIELD_S) / 0.25);
+  return t < up.to ? ease((t - up.from) / 0.12) : 1 - ease((t - up.to) / 0.25);
 }
-export const strokeAt = () =>
-  DUEL.log.findLast((p) => p.k === "strike")?.t ?? -9;
 
 /** What a trainer would call out. */
-export function cue(): "guard" | "strike" | null {
+export function cue(): "guard" | "strike" | "near" | null {
   const { fight, score } = DUEL;
   if (!fight || !score || score.over !== null) return null;
   const t = duelTime();
+  if (t - DUEL.short < 0.9) return "near";
   if (score.open && t >= score.open[0] && t < score.open[1] - LANDS)
     return "strike";
   const near = blowNear(fight, t);

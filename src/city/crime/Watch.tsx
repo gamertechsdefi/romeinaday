@@ -4,9 +4,11 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Group } from "three";
 import { venueIn } from "../arena/venues";
+import { bleed, mark } from "../fx/blood";
 import { getLife, lifeActions } from "../life/store";
 import { placeOf, remote, type Sample, seenPlayers } from "../net/presence";
 import { FLAG } from "../net/protocol";
+import { playNow } from "../play/state";
 import { dropHorse, herd } from "../ride/herd";
 import { HORSE, SADDLE } from "../ride/horse";
 import { RIDERS, unseat } from "../ride/riders-out";
@@ -16,11 +18,26 @@ import { type Knock, takeKnocks } from "../walk/contact";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { personAt, STREET, turnOn } from "../walk/Townspeople";
-import { FOES, floored, LIES_S, rodeDown, strike, trampling } from "./brawl";
-import { GUARDS, GUARDS_MOST, hitGuard, makeChase } from "./chase";
-import { blowOf } from "./kit";
 import {
-  BLOW_GAP_S,
+  cutBy,
+  FOES,
+  floored,
+  LIES_S,
+  rodeDown,
+  strike,
+  trampling,
+} from "./brawl";
+import {
+  GUARDS,
+  GUARDS_MOST,
+  type Guard,
+  hitGuard,
+  makeChase,
+  shoveGuard,
+} from "./chase";
+import { blowOf } from "./kit";
+import { begins, HANDS, MOVES, type MoveId, meets, REELS_S } from "./moves";
+import {
   BLOW_REACH,
   DOWN_S,
   HEAT,
@@ -31,10 +48,12 @@ import {
   REST_S,
   ROB_S,
   SLIPS,
+  TIMES,
 } from "./rules";
 import {
   CRIME,
   cool,
+  crimeNow,
   earn,
   type Foe,
   heatNow,
@@ -112,11 +131,17 @@ function whereIs(m: Mark | Foe): { x: number; z: number } | null {
 /** Whom a blow would land on: another player, the watch, or a passer-by. */
 function findFoe(): Foe | null {
   let best: Foe | null = null;
-  let bestD = BLOW_REACH + 0.3;
+  let bestD = Number.POSITIVE_INFINITY;
   const nearer = (x: number, z: number) => {
-    const d = Math.hypot(x - PLAYER.x, z - PLAYER.z);
-    if (d >= bestD) return false;
-    bestD = d;
+    const dx = x - PLAYER.x;
+    const dz = z - PLAYER.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= BLOW_REACH + 0.3) return false;
+    // Whoever they are facing, before someone a little nearer behind them.
+    const before =
+      (dx * Math.sin(PLAYER.yaw) + dz * Math.cos(PLAYER.yaw)) / (d || 1);
+    if (d - 0.6 * before >= bestD) return false;
+    bestD = d - 0.6 * before;
     return true;
   };
   // Not another player from the saddle.
@@ -150,15 +175,70 @@ function ramGuard(k: Knock, walk: Walk) {
   const g = GUARDS[Number(k.who.slice(5))];
   if (!g?.on || g.down > 0 || g.mounted || !k.down) return;
   const felled = hitGuard(g, trampling(k.speed));
+  bleed(g.x, g.y + 1.1, g.z, k.nx, k.nz, k.speed / 9);
   hitThem("Watchman", g.health);
   rodeDown(k.speed, felled);
   if (felled) return;
   // Knocked out of the way, as far as there is room.
-  const far = walk.clearance(g.x, g.y + 0.9, g.z, k.nx, 0, k.nz, 1.6) - 0.4;
-  g.x += k.nx * Math.max(0, far);
-  g.z += k.nz * Math.max(0, far);
-  g.speed = 0;
-  g.lands = -1;
+  shoveGuard(g, walk, k.nx, k.nz, 1.2);
+}
+
+/** A blow lands, on whoever is still there to be hit. */
+function lands(foe: Foe, move: MoveId, walk: Walk) {
+  CRIME.at = Date.now();
+  CRIME.task = null;
+  const them = whereIs(foe);
+  const d = them ? Math.hypot(them.x - PLAYER.x, them.z - PLAYER.z) || 1 : 1;
+  const nx = them ? (them.x - PLAYER.x) / d : 0;
+  const nz = them ? (them.z - PLAYER.z) / d : 0;
+  if (foe.kind === "player") return lifeActions.strike(foe.id, foe.name, move);
+  if (foe.kind === "guard") {
+    const g = GUARDS[foe.id];
+    const felled = hitGuard(g, blowOf(kitNow()) * MOVES[move].harm);
+    bleed(g.x - nx * 0.14, g.y + 1.25, g.z - nz * 0.14, nx, nz, cutBy(move));
+    hitThem(foe.name, g.health);
+    if (!felled && move !== "quick" && !g.mounted) {
+      shoveGuard(g, walk, nx, nz, move === "kick" ? 0.9 : 0.45);
+      g.cool = Math.max(g.cool, REELS_S);
+    }
+    if (!lifeActions.brawl(felled ? "fell" : "guard")) {
+      if (felled) killing();
+      else wrong(HEAT.watch);
+    }
+    if (felled) note("He is down, and the rest will want you for it");
+    return;
+  }
+  if (foe.kind === "rider") {
+    const r = RIDERS.all[foe.id];
+    if (!r || !unseat(foe.id, nx, nz)) return;
+    bleed(r.x, r.y + 1.5, r.z, nx, nz, cutBy(move) * 0.7);
+    note("Off his horse!", 1800);
+    if (!lifeActions.brawl("hit")) wrong(HEAT.struck);
+    return;
+  }
+  const f = turnOn(foe.id);
+  if (!f || f.mode === "dead") return;
+  const dead = strike(f, move, walk.state.speed > 3.2);
+  if (lifeActions.brawl(dead ? "kill" : "hit")) return;
+  if (!dead) return wrong(HEAT.struck);
+  killing();
+  const n = 2 + Math.floor(Math.random() * 6);
+  earn(n);
+  note(`${f.name} is dead. You take ${n} denarii`);
+}
+
+/** A watchman's blow arrives. */
+function watchLands(g: Guard) {
+  const how = meets("quick", g, PLAYER);
+  if (how === "dodged") return;
+  if (how === "parried") {
+    g.cool += REELS_S;
+    return note("Turned aside! Now strike", 1300);
+  }
+  CRIME.task = null;
+  const kept = how === "guarded";
+  if (!lifeActions.brawl(kept ? "watchguard" : "watch"))
+    beatVisitor(kept ? TIMES.hurtguard : 1);
 }
 
 /** The nearest purse there is to put a hand in. */
@@ -225,6 +305,12 @@ export default function Watch({ walk }: { walk: Walk }) {
 
   /** When somebody last stood up to them within reach, ms. */
   const hostileAt = useRef(0);
+  /** A blow on its way: whom it was meant for, and when it lands, ms. */
+  const blow = useRef<{ foe: Foe | null; move: MoveId; at: number } | null>(
+    null,
+  );
+  /** How far to the next drop of the player's own blood, metres. */
+  const drips = useRef(0);
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
     const now = Date.now();
@@ -252,7 +338,9 @@ export default function Watch({ walk }: { walk: Walk }) {
       !lived.asleep &&
       !PLAYER.aloft &&
       !life?.carrying &&
-      !life?.basket;
+      !life?.basket &&
+      // In a bout, or at anything else, the hands have that to do.
+      playNow().mode === null;
     // A blow can be struck from the saddle; a purse is out of reach.
     const able = free && !HORSE.riding;
     look.current -= dt;
@@ -270,47 +358,45 @@ export default function Watch({ walk }: { walk: Walk }) {
         hostileAt.current = now;
     }
     for (const k of takeKnocks("guard")) ramGuard(k, walk);
-    const foe = CRIME.foe;
-    if (CRIME.hit && foe && free && now - CRIME.struckAt > BLOW_GAP_S * 1000) {
+    const wants = HANDS.move;
+    if (
+      wants &&
+      free &&
+      !(HORSE.riding && wants === "kick") &&
+      now - HANDS.at > MOVES[HANDS.last].gap * 1000
+    ) {
+      // With nobody there it only beats the air.
+      const foe = findFoe();
+      begins(wants);
       CRIME.struckAt = now;
-      const them = whereIs(foe);
+      const them = foe && whereIs(foe);
       if (them && !HORSE.riding)
         PLAYER.yaw = Math.atan2(them.x - PLAYER.x, them.z - PLAYER.z);
-      CRIME.at = now;
-      CRIME.task = null;
-      if (foe.kind === "player") lifeActions.strike(foe.id, foe.name);
-      else if (foe.kind === "guard") {
-        const g = GUARDS[foe.id];
-        const felled = hitGuard(g, blowOf(kitNow()));
-        hitThem(foe.name, g.health);
-        if (!lifeActions.brawl(felled ? "fell" : "guard")) {
-          if (felled) killing();
-          else wrong(HEAT.watch);
-        }
-        if (felled) note("He is down, and the rest will want you for it");
-      } else if (foe.kind === "rider") {
-        const r = RIDERS.all[foe.id];
-        if (r && unseat(foe.id, r.x - PLAYER.x, r.z - PLAYER.z)) {
-          note("Off his horse!", 1800);
-          if (!lifeActions.brawl("hit")) wrong(HEAT.struck);
-        }
-      } else {
-        const f = turnOn(foe.id);
-        if (f && f.mode !== "dead") {
-          const dead = strike(f);
-          if (!lifeActions.brawl(dead ? "kill" : "hit")) {
-            if (!dead) wrong(HEAT.struck);
-            else {
-              killing();
-              const n = 2 + Math.floor(Math.random() * 6);
-              earn(n);
-              note(`${f.name} is dead. You take ${n} denarii`);
-            }
-          }
-        }
+      blow.current = { foe, move: wants, at: now + MOVES[wants].lands * 1000 };
+    }
+    const due = blow.current;
+    if (due && now >= due.at) {
+      blow.current = null;
+      const them = due.foe && whereIs(due.foe);
+      const still =
+        them &&
+        Math.hypot(them.x - PLAYER.x, them.z - PLAYER.z) < BLOW_REACH + 0.6;
+      const foe = still ? due.foe : findFoe();
+      if (foe && free) lands(foe, due.move, walk);
+    }
+    // On guard, they face whoever is at them.
+    if (HANDS.up && CRIME.foe && now - hostileAt.current < 1500) {
+      const them = whereIs(CRIME.foe);
+      if (them) PLAYER.yaw = Math.atan2(them.x - PLAYER.x, them.z - PLAYER.z);
+    }
+    if (crimeNow().health < 40 && walk.state.grounded) {
+      drips.current -= walk.state.speed * dt;
+      if (drips.current < 0) {
+        drips.current = 0.6 + Math.random() * 1.2;
+        const { x, y, z } = PLAYER;
+        mark(x, y, z, 0.03 + Math.random() * 0.03);
       }
     }
-    CRIME.hit = false;
     const wrongdoing = () => {
       CRIME.at = Date.now();
     };
@@ -406,10 +492,7 @@ export default function Watch({ walk }: { walk: Walk }) {
     );
     if (r.seen) CRIME.seenAt = now;
     CRIME.seen = r.seen;
-    for (let n = 0; n < r.hits; n++) {
-      CRIME.task = null;
-      if (!lifeActions.brawl("watch")) beatVisitor();
-    }
+    for (const g of r.hits) watchLands(g);
     if (stars === 0) CRIME.hiding = false;
 
     show({

@@ -18,6 +18,7 @@ import {
   Vector3,
 } from "three";
 import type { WeaponId } from "../crime/kit";
+import type { MoveId } from "../crime/moves";
 import type { Character } from "../life/model";
 import { ripple } from "../swim/ripples";
 import { aim } from "./aim";
@@ -36,7 +37,7 @@ import {
 import { makeBroom } from "./broom";
 import { carry } from "./carry";
 import { type Body, stands } from "./contact";
-import { fists, PUNCH_S } from "./fists";
+import { cuts, type Fighting, fight, PLAYS } from "./fists";
 import { PLAYER } from "./player";
 import {
   makeRod,
@@ -94,6 +95,15 @@ export type Pose = {
   strike?: number;
   /** What they strike with; nothing for a bare fist. */
   weapon?: WeaponId | null;
+  /** Which blow it is, and which in a run of quick ones. */
+  move?: MoveId;
+  run?: number;
+  /** Arms up on guard; an arm going back for a heavy blow, 0..1. */
+  block?: boolean;
+  wind?: number;
+  /** Springing aside: how far through it, 0..1, and which way (x to their
+   * left, z forward). */
+  dodge?: { t: number; x: number; z: number } | null;
   /** Dead in the street. */
   fallen?: boolean;
   /** Driving a chariot: how far they lean into it, 0..1, and to the side. */
@@ -340,12 +350,19 @@ export default function Citizen({
       /** Seconds left of a blow, and how far fallen, 0..1. */
       blow: 0,
       fall: 0,
-      /** Seconds since a punch, and which hand; since the last blow; how far
-       * the fists are up; and what is in the hand. */
-      punch: 9,
-      left: false,
+      /** Seconds since the last blow, and what it was; how far the fists are
+       * up; and what is in the hand. */
       since: 9,
-      guard: 0,
+      how: {
+        guard: 0,
+        block: 0,
+        wind: 0,
+        move: "quick",
+        t: 9,
+        run: 0,
+        armed: false,
+        still: 0,
+      } as Fighting,
       held: null as WeaponId | null,
       /** In the water, and stretched out in it, 0..1; the arms' round; and
        * until the next ring in the water, seconds. */
@@ -405,17 +422,17 @@ export default function Citizen({
     if ((pose.strike ?? 0) !== state.strike) {
       state.strike = pose.strike ?? 0;
       if (Date.now() - state.strike < 1000) {
+        const { how } = state;
         state.since = 0;
-        if (watch || pose.weapon) {
+        how.move = pose.move ?? "quick";
+        how.run = pose.run ?? 0;
+        how.armed = watch || !!pose.weapon;
+        if (cuts(how)) {
           play("Sword_Attack");
           state.blow = 0.75;
-        } else {
-          state.punch = 0;
-          state.left = !state.left;
-        }
+        } else state.blow = 0;
       }
     }
-    state.punch += dt;
     state.since += dt;
     state.blow = Math.max(0, state.blow - dt);
     if (!watch) {
@@ -507,15 +524,6 @@ export default function Citizen({
     }
     if (pose.drive) reins(body, pose.drive.lean, pose.drive.side);
     if (pose.oar) oar(body, pose.oar.round, pose.oar.go);
-    if (pose.shield != null && !held.shield) {
-      held.shield = makeShield();
-      model.add(held.shield);
-    }
-    if (held.shield) held.shield.visible = pose.shield != null;
-    if (held.shield && pose.shield != null) {
-      model.updateMatrixWorld(true);
-      shield(body, held.shield, pose.shield);
-    }
     if (pose.rod != null && !held.rod) {
       held.rod = makeRod();
       model.add(held.rod);
@@ -533,9 +541,7 @@ export default function Citizen({
     if (held.broom && pose.sweep != null) sweeps(body, held.broom, pose.sweep);
     if (pose.pray) prays(body, pose.pray.faith, pose.pray.t);
     // Fists up for a while after a punch, unless running or sat down.
-    const up =
-      !watch &&
-      !state.held &&
+    const able =
       !pose.fallen &&
       pose.ride < 0.1 &&
       !pose.swim &&
@@ -543,10 +549,38 @@ export default function Citizen({
       !pose.oar &&
       !pose.pray &&
       pose.sweep == null &&
-      state.sit === "standing" &&
-      (state.punch < PUNCH_S || (state.since < DRAWN && pose.speed < 2.5));
-    state.guard += (Number(up) - state.guard) * (1 - Math.exp(-dt * 16));
-    fists(body, state.guard, state.punch / PUNCH_S, state.left);
+      state.sit === "standing";
+    const { how } = state;
+    how.t = able ? state.since / PLAYS[how.move] : 9;
+    const up = how.t < 1 || (state.since < DRAWN && pose.speed < 2.5);
+    const to = (was: number, now: number) =>
+      was + (now - was) * (1 - Math.exp(-dt * 18));
+    // With a sword and a shield they are held by poses.ts.
+    const ring = pose.shield != null;
+    how.guard = to(how.guard, Number(able && up && !watch && !ring));
+    how.block = to(how.block, Number(able && !!pose.block));
+    how.wind = to(how.wind, able ? (pose.wind ?? 0) : 0);
+    how.still = to(how.still, Number(pose.speed < 0.5 && !pose.airborne));
+    if (!watch) how.armed = !!state.held;
+    fight(body, how);
+    // After the blow: the shield stays on the arm through it.
+    if (pose.shield != null && !held.shield) {
+      held.shield = makeShield();
+      model.add(held.shield);
+    }
+    if (held.shield) held.shield.visible = pose.shield != null;
+    if (held.shield && pose.shield != null) {
+      model.updateMatrixWorld(true);
+      shield(body, held.shield, pose.shield);
+    }
+    if (pose.dodge && able) {
+      // Low, and leaning the way they go.
+      const { t, x, z } = pose.dodge;
+      const low = Math.sin(Math.min(1, t) * Math.PI);
+      model.rotation.x += 0.42 * low * z;
+      model.rotation.z = -0.42 * low * x;
+      model.position.y -= 0.12 * low;
+    } else if (!pose.drive) model.rotation.z = 0;
   });
 
   return <primitive object={model} />;

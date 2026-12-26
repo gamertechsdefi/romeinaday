@@ -82,23 +82,23 @@ function jailed() {
 }
 
 /** A passer-by's blow lands on a visitor. */
-export function hurtVisitor(by: string) {
+export function hurtVisitor(by: string, times = 1) {
   if (helpless()) return;
   hurtAt = Date.now();
   const { health, kit } = crimeNow();
-  const left = Math.max(0, health - softened(kit, STRANGER_BLOW));
+  const left = Math.max(0, health - softened(kit, STRANGER_BLOW * times));
   show({ health: left });
   if (left === 0) dies(by);
 }
 
 /** The watch's: how far it goes depends on how much they are wanted. */
-export function beatVisitor() {
+export function beatVisitor(times = 1) {
   if (helpless() || CRIME.beaten > 0 || CRIME.heat <= 0) return;
   hurtAt = Date.now();
   const law = justice(CRIME.heat);
   const { health, kit } = crimeNow();
   const least = law === "beating" ? Math.min(health, BEATEN_TO) : 0;
-  const left = Math.max(least, health - softened(kit, WATCH_BLOW));
+  const left = Math.max(least, health - softened(kit, WATCH_BLOW * times));
   show({ health: left });
   if (law === "beating") {
     if (left > BEATEN_TO) return;

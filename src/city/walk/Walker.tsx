@@ -20,6 +20,16 @@ import { drive, driveAt } from "../circus/drive";
 import { CIRCUS_AT, circusToWorld } from "../circus/place";
 import { trackBlocks } from "../circus/track";
 import Buildings from "../crime/Buildings";
+import {
+  DODGE_GAP_S,
+  DODGE_S,
+  HANDS,
+  HOLD_S,
+  readHands,
+  rest,
+  SPRING,
+  type Stance,
+} from "../crime/moves";
 import { HEAT } from "../crime/rules";
 import {
   CRIME,
@@ -36,6 +46,7 @@ import {
 import { cellSpot, station } from "../crime/station";
 import Watch from "../crime/Watch";
 import { FOOTPRINTS } from "../data/footprints";
+import Bleeding from "../fx/Bleeding";
 import {
   DUST,
   HOME,
@@ -74,10 +85,12 @@ import {
   LINE,
   leaveDrive,
   lineStep,
+  type Mode,
   playNow,
   setAfloat,
   setAloft,
   setMode,
+  startFight,
   stopPlaying,
 } from "../play/state";
 import { dropHorse, herd } from "../ride/herd";
@@ -187,6 +200,10 @@ const KEYS = {
   horse: ["KeyH"],
   steal: ["KeyG"],
   strike: ["KeyX"],
+  kick: ["KeyC"],
+  guard: ["KeyV"],
+  dodge: ["KeyZ"],
+  leave: ["KeyL"],
   bag: ["KeyB"],
   guide: ["KeyQ"],
 };
@@ -201,6 +218,9 @@ function typing(target: EventTarget | null) {
       el.isContentEditable)
   );
 }
+
+/** In the middle of a race or a bout: that has its own way out. */
+const busyAt = (mode: Mode) => mode === "drive" || mode === "fight";
 
 /** One of the cells. */
 function lockedAt(at: { x: number; z: number }) {
@@ -258,6 +278,8 @@ export default function Walker() {
     calm.current = matchMedia("(prefers-reduced-motion: reduce)").matches;
   }, []);
   const shownY = useRef(0);
+  /** How the others were last told this player stands. */
+  const stance = useRef<Stance>("open");
 
   const pressed = useRef(new Set<string>());
   const jump = useRef(false);
@@ -343,6 +365,7 @@ export default function Walker() {
       setAfloat(false);
       setWet(false);
       forgetCrime();
+      rest();
       dropHorse("own");
       setHorseState("none");
       city.setWalkReady(false);
@@ -389,10 +412,10 @@ export default function Walker() {
       if (KEYS.sit.includes(e.code) && !e.repeat) sitPressed.current = true;
       if (KEYS.alt.includes(e.code) && !e.repeat) altPressed.current = true;
       if (KEYS.steal.includes(e.code) && !e.repeat) CRIME.press = true;
-      if (KEYS.strike.includes(e.code) && !e.repeat) {
-        if (DUEL.fight) DUEL.strike = true;
-        else CRIME.hit = true;
-      }
+      if (KEYS.strike.includes(e.code) && !e.repeat) HANDS.fresh = true;
+      if (KEYS.kick.includes(e.code) && !e.repeat) HANDS.kick = true;
+      if (KEYS.dodge.includes(e.code) && !e.repeat) HANDS.dodge = true;
+      if (KEYS.leave.includes(e.code) && !e.repeat) INPUT.leave = true;
       if (KEYS.bag.includes(e.code) && !e.repeat)
         openPanel(crimeNow().panel ? null : "bag");
       if (KEYS.guide.includes(e.code) && !e.repeat)
@@ -616,12 +639,30 @@ export default function Walker() {
     // In a cell there are a few steps to take, and nothing else to do.
     const locked = low || jailed();
     const beaten = CRIME.beaten > 0;
-    // In a bout the space bar is the shield.
+    // In a bout the space bar is the shield, for as long as it is held.
+    const guards = held(KEYS.guard) || INPUT.guard;
     if (DUEL.fight) {
       if (jump.current) DUEL.guard = true;
+      DUEL.held = guards || held(KEYS.jump);
       jump.current = false;
     }
     const playing = playNow();
+    HANDS.down = held(KEYS.strike) || INPUT.hit;
+    HANDS.guard = guards && !HORSE.riding;
+    const nimble =
+      !seated.current &&
+      !lived.asleep &&
+      !locked &&
+      !beaten &&
+      !walk.state.swimming &&
+      !BOAT.on &&
+      !BALLOON.on &&
+      !CAR.entry &&
+      !crimeNow().panel &&
+      !life?.carrying &&
+      !life?.basket &&
+      (playing.mode === null || !!DUEL.fight);
+    readHands(delta, nimble);
     if (
       lived.asleep ||
       lived.travelling ||
@@ -651,6 +692,8 @@ export default function Walker() {
       (held(KEYS.run) || hasty(wet)) && can.canRun && !beaten && !DUEL.fight;
     const going = Math.hypot(dx, dz) > 0;
     const strokes = stroke(going && wet, fast, dt);
+    // Behind a guard, or drawing back for a blow, one only steps.
+    const braced = HANDS.up || HANDS.held > 0.1;
     // Wading is slower the deeper it gets.
     const wade = 1 - 0.55 * Math.min(1, Math.max(0, -walk.state.y / 0.9));
     const speed = !going
@@ -658,14 +701,40 @@ export default function Walker() {
       : wet
         ? strokes
         : DUEL.fight
-          ? 2.3
-          : (fast ? RUN_SPEED : WALK_SPEED) * can.pace * wade;
+          ? braced
+            ? 1.7
+            : 2.3
+          : braced
+            ? 1.1
+            : (fast ? RUN_SPEED : WALK_SPEED) * can.pace * wade;
     if (len > 0) {
       dx /= len;
       dz /= len;
     }
     const m = motion.current;
     const p = pose.current;
+    // Springing aside: the way they are going, or straight back.
+    if (
+      HANDS.dodge &&
+      nimble &&
+      !HORSE.riding &&
+      walk.state.grounded &&
+      Date.now() - HANDS.dodgedAt > DODGE_GAP_S * 1000
+    ) {
+      HANDS.dodgedAt = Date.now();
+      HANDS.dx = len > 0 ? dx : -Math.sin(PLAYER.yaw);
+      HANDS.dz = len > 0 ? dz : -Math.cos(PLAYER.yaw);
+      HANDS.held = -1;
+      lifeActions.stance("dodge");
+      stance.current = "open";
+    }
+    HANDS.dodge = false;
+    const sprung = (Date.now() - HANDS.dodgedAt) / (DODGE_S * 1000);
+    const stands0: Stance = HANDS.up ? "guard" : "open";
+    if (stands0 !== stance.current && !DUEL.fight) {
+      stance.current = stands0;
+      lifeActions.stance(stands0);
+    }
     const moving = ahead !== 0 || side !== 0 || jump.current;
     // Out of hiding on any step, or a second press.
     if (CRIME.hiding && (moving || sitPressed.current)) {
@@ -677,7 +746,27 @@ export default function Walker() {
       altPressed.current = false;
       horsePressed.current = false;
     }
-    if (BALLOON.on) horsePressed.current = false;
+    // Nor on the sand, or behind four others: it would carry them off.
+    if (BALLOON.on || DUEL.fight || CAR.entry) horsePressed.current = false;
+    // Out of a show from wherever they are in it, seated or not.
+    const at0 = venueIn(PLAYER.x, PLAYER.z);
+    if (INPUT.leave && at0 && !busyAt(playing.mode) && !locked && !BALLOON.on) {
+      const at = at0.out();
+      seated.current = null;
+      p.sit = false;
+      slide.current = { x: 0, z: 0 };
+      walk.warp(at.x, at.z);
+      shownY.current = walk.state.y;
+      // Looking away from it, down the street.
+      PLAYER.yaw = at.yaw + Math.PI;
+      o.yaw = at.yaw;
+      o.pitch = 0.22;
+      m.vx = 0;
+      m.vz = 0;
+      sitPressed.current = false;
+      altPressed.current = false;
+    }
+    INPUT.leave = false;
 
     // The horse: hired in a life until nightfall, or lent to a visitor.
     const free = !life || canRide(life);
@@ -774,8 +863,13 @@ export default function Walker() {
 
     // Seated: any move gets up again, once the body has finished sitting.
     if (seated.current) {
-      if ((moving || sitPressed.current) && !p.busy) p.sit = false;
       const inside = venueIn(seated.current.seat.x, seated.current.seat.z);
+      // At a show E is the way out; anywhere else it only gets them up.
+      if (inside && sitPressed.current) {
+        INPUT.leave = true;
+        sitPressed.current = false;
+      }
+      if ((moving || sitPressed.current) && !p.busy) p.sit = false;
       if (altPressed.current && inside && p.sit) {
         close.current.on = !close.current.on;
         // At the Colosseum, with the emperor's box behind the fighters.
@@ -785,7 +879,7 @@ export default function Walker() {
         }
       }
       city.setWalkHint(
-        "Move to stand up",
+        inside ? "E · Leave the show" : "Move to stand up",
         inside && FIGHT.on
           ? close.current.on
             ? "R · Back to your seat"
@@ -976,6 +1070,8 @@ export default function Walker() {
         if (by.hit > 3)
           jolt.current = Math.max(jolt.current, Math.min(1, by.hit / 10));
         walk.move({ vx: by.vx, vz: by.vz, jump: jump.current }, dt);
+        HANDS.px = 0;
+        HANDS.pz = 0;
         if (s.swimming) getDown();
         // Held up by a wall it brushes: it does not gallop on the spot.
         if (s.speed < HORSE.speed * 0.6)
@@ -994,6 +1090,15 @@ export default function Walker() {
         const ease = 1 - Math.exp(-dt * (wet ? 3 : 10));
         m.vx += (dx * speed - m.vx) * ease;
         m.vz += (dz * speed - m.vz) * ease;
+        // Driven back by a blow, or out of the way of one.
+        m.vx += HANDS.px;
+        m.vz += HANDS.pz;
+        HANDS.px = 0;
+        HANDS.pz = 0;
+        if (sprung < 1) {
+          m.vx = HANDS.dx * SPRING * (1 - 0.55 * sprung);
+          m.vz = HANDS.dz * SPRING * (1 - 0.55 * sprung);
+        }
         const fell = s.vy;
         if (DUEL.fight && DUEL.ring) {
           const foe = RING[DUEL.ring].toWorld(DUEL.foe.x, DUEL.foe.z);
@@ -1062,7 +1167,13 @@ export default function Walker() {
               (1 - Math.exp(-dt * 8));
         } else if (playing.mode === "line") {
           PLAYER.yaw += turn(PLAYER.yaw, LINE.yaw) * (1 - Math.exp(-dt * 8));
-        } else if (Math.hypot(m.vx, m.vz) > 0.2) {
+        } else if (
+          Math.hypot(m.vx, m.vz) > 0.2 &&
+          // Eyes on whoever they are fighting.
+          sprung >= 1 &&
+          !HANDS.up &&
+          Date.now() - HANDS.at > 380
+        ) {
           const want = Math.atan2(m.vx, m.vz);
           PLAYER.yaw +=
             turn(PLAYER.yaw, want) * (1 - Math.exp(-dt * (wet ? 5 : 12)));
@@ -1101,6 +1212,8 @@ export default function Walker() {
         !doing?.action &&
         !busy &&
         free &&
+        // The trainer first: H gets on it all the same.
+        !RING.school.on(s.x, s.z) &&
         withinReach(s.x, s.z) &&
         !indoors(s.x, s.z);
       // A doorway, a stall: somewhere to lie low, if no one is looking.
@@ -1206,7 +1319,10 @@ export default function Walker() {
       const venue =
         doing || museum || notices || busy ? null : venueBy(s.x, s.z);
       const usher = seat ? null : venue;
-      const leave = venue?.inside(s.x, s.z) ? venue.out : undefined;
+      // Fighting is offered on R there; L leaves either way (Hints.tsx).
+      const leave = venue?.inside(s.x, s.z) && !fun?.alt;
+      // In at the school's gate on a horse: down, and to it.
+      const school = riding && RING.school.on(s.x, s.z, 1);
       city.setWalkHint(
         locked || beaten
           ? null
@@ -1218,8 +1334,10 @@ export default function Walker() {
                 ? "Hiding: move to come out"
                 : hide
                   ? "E · Hide here"
-                  : riding && doing?.action
-                    ? "E · Get down from your horse"
+                  : (riding && doing?.action) || school
+                    ? school
+                      ? "E · Get down and practise with the trainer"
+                      : "E · Get down from your horse"
                     : lend
                       ? "E · Borrow a horse"
                       : nick
@@ -1278,6 +1396,10 @@ export default function Walker() {
         wrong(HEAT.horse);
         note("Stop, thief! That's my horse!");
         getUp();
+      } else if (school && sitPressed.current) {
+        getDown();
+        // Once the server has heard that they are down.
+        setTimeout(() => void startFight("school"), 1200 / MOVE_RATE);
       } else if (riding && doing?.action && sitPressed.current) {
         getDown();
       } else if (lend && sitPressed.current) {
@@ -1325,13 +1447,7 @@ export default function Walker() {
         o.pitch = 0.24;
         o.distance = Math.max(o.distance, 7);
       } else if (leave && altPressed.current) {
-        const at = leave();
-        walk.warp(at.x, at.z);
-        shownY.current = walk.state.y;
-        PLAYER.yaw = at.yaw + Math.PI;
-        o.yaw = at.yaw;
-        m.vx = 0;
-        m.vz = 0;
+        INPUT.leave = true;
       }
     }
     jump.current = false;
@@ -1345,6 +1461,20 @@ export default function Walker() {
     p.airborne = airborne.current > 0.12 && !s.swimming;
     p.speed = seated.current || HORSE.riding ? 0 : s.speed;
     p.strike = CRIME.struckAt;
+    p.move = HANDS.last;
+    p.run = HANDS.run;
+    p.block = HANDS.up;
+    p.wind = Math.min(1, Math.max(0, HANDS.held / HOLD_S));
+    p.dodge =
+      sprung < 1
+        ? {
+            t: sprung,
+            x:
+              HANDS.dx * Math.cos(PLAYER.yaw) - HANDS.dz * Math.sin(PLAYER.yaw),
+            z:
+              HANDS.dx * Math.sin(PLAYER.yaw) + HANDS.dz * Math.cos(PLAYER.yaw),
+          }
+        : null;
     p.weapon = kitNow().weapon;
     setAfloat(BOAT.on);
     if (BOAT.has)
@@ -1385,6 +1515,9 @@ export default function Walker() {
     if (DUEL.fight) {
       p.weapon = "sword";
       if (DUEL.struckAt) p.strike = DUEL.struckAt;
+      p.move = DUEL.move;
+      p.run = DUEL.log.length % 3;
+      p.block = false;
     }
     // In their own bed, or on the straw.
     const abed =
@@ -1427,7 +1560,13 @@ export default function Walker() {
     if (HORSE.riding)
       Object.assign(HORSE, { x: s.x, y: fy0, z: s.z, yaw: PLAYER.yaw });
     // One left at the door of a show is led off, not left among the fighters.
-    if (HORSE.has && !HORSE.riding && indoors(HORSE.x, HORSE.z))
+    if (
+      HORSE.has &&
+      !HORSE.riding &&
+      (indoors(HORSE.x, HORSE.z) ||
+        // Nor in the middle of a bout.
+        (!!DUEL.ring && RING[DUEL.ring].on(HORSE.x, HORSE.z)))
+    )
       dropHorse("own");
     else if (HORSE.has) {
       const at = HORSE.riding ? { ...HORSE, speed: s.speed } : HORSE;
@@ -1463,7 +1602,9 @@ export default function Walker() {
       0.3 * afloat.current +
       // Standing back from the balloon, to look at all of it.
       (flying.current ? 7 * Math.min(1, Math.max(0, (o.shown - 6) / 26)) : 0);
-    const back = o.distance + 1.6 * p.ride;
+    // Further back the faster the horse goes: it is felt.
+    const rush = HORSE.riding ? Math.max(0, HORSE.speed - 7) * 0.2 : 0;
+    const back = o.distance + (1.6 + rush) * p.ride;
     const hx = fx0 + (FIGHT.x - fx0) * away;
     const hy = hy0 + (FIGHT.y + 1.1 - hy0) * away;
     const hz = fz0 + (FIGHT.z - fz0) * away;
@@ -1601,6 +1742,7 @@ export default function Walker() {
       </group>
       {walk && (
         <Suspense fallback={null}>
+          <Bleeding walk={walk} />
           <Townspeople walk={walk} />
           <LifeProps walk={walk} />
           <Stables walk={walk} />

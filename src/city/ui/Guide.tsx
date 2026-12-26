@@ -8,6 +8,7 @@ import { floorHint } from "../artifact/plan";
 import { balloonNear } from "../balloon/state";
 import { inBaths } from "../baths/plan";
 import { inCircus } from "../circus/place";
+import { FOES } from "../crime/brawl";
 import { crimeNow, jailed, laidLow } from "../crime/state";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
 import { prayerAt, roomIn } from "../homes/plan";
@@ -358,8 +359,17 @@ const TIPS: (Tip & {
   },
   {
     id: "fight",
-    text: "Watch his sword arm. When it comes down, have your shield up; then he is open, and you strike.",
+    text: "Fight him your own way. Space is your shield, X a quick cut, X held a heavy one. If he hides behind his shield, C kicks it aside; Z takes you out of reach.",
+    thumbs:
+      "Fight him your own way. SHIELD stops his blows, STRIKE is a quick cut, and held it is a heavy one. If he hides behind his shield, KICK it aside; DODGE takes you out of reach.",
     when: () => playNow().mode === "fight",
+  },
+  {
+    id: "brawl",
+    text: "A fight! X is quick, X held is heavy, C kicks a man out of his guard. Raise V just as he swings and he reels; Z takes you clear.",
+    thumbs:
+      "A fight! Tap PUNCH, or hold it for a heavy blow; KICK breaks a guard. BLOCK just as they swing and they reel; DODGE takes you clear.",
+    when: () => playNow().mode === null && FOES.size > 0,
   },
   {
     id: "school",
@@ -481,8 +491,8 @@ export default function Guide() {
       const next = TIPS.find(
         (x) => !guide.hasSaid(x.id) && (!own || x.id === mode) && x.when(),
       );
-      if (!next || (now - last < EVERY_MS && !own && next.id !== "wanted"))
-        return;
+      const pressing = own || next?.id === "wanted" || next?.id === "brawl";
+      if (!next || (now - last < EVERY_MS && !pressing)) return;
       last = now;
       guide.say({
         id: next.id,

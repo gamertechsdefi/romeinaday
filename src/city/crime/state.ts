@@ -5,7 +5,9 @@
  * the money; a visitor's heat is kept here, and there is no money in it.
  */
 import { useSyncExternalStore } from "react";
+import { bleed } from "../fx/blood";
 import { getLife } from "../life/store";
+import { PLAYER } from "../walk/player";
 import { EMPTY, type Kit } from "./kit";
 import { fades, HEAT, hotter, slain, TAKE_BACK_S } from "./rules";
 
@@ -38,8 +40,8 @@ export const CRIME = {
   cells: 0,
   /** Pressed: the G key, or the button. */
   press: false,
-  /** The same for a blow; at whom; and when the last one was, ms. */
-  hit: false,
+  /** At whom a blow would go; and when the last one was, ms (moves.ts has
+   * the rest). */
   foe: null as Foe | null,
   struckAt: 0,
   /** Dead until then, ms: waking at home. */
@@ -134,6 +136,13 @@ export function show(patch: Partial<Shown>) {
   for (const k of Object.keys(patch) as (keyof Shown)[])
     if (shown[k] !== patch[k]) changed = true;
   if (!changed) return;
+  // Hurt, by whomever: it is seen.
+  const lost = shown.health - (patch.health ?? shown.health);
+  if (lost > 1) {
+    const a = Math.random() * Math.PI * 2;
+    const much = Math.min(1.4, lost / 22);
+    bleed(PLAYER.x, PLAYER.y + 1.2, PLAYER.z, Math.sin(a), Math.cos(a), much);
+  }
   shown = { ...shown, ...patch };
   for (const l of listeners) l();
 }

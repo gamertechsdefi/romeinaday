@@ -2,8 +2,9 @@
 
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { CylinderGeometry, Group } from "three";
+import { bleed, mark } from "../fx/blood";
 import { SAND } from "../landmarks/colosseumPlan";
 import { CITIZEN_URL, kitFor } from "../walk/body";
 import { PLAYER } from "../walk/player";
@@ -13,7 +14,7 @@ import { blend, gait, MOVES, makeBody, piece } from "./performer";
 import { ARENA_AT, inArena, toWorld } from "./place";
 import Stands from "./Stands";
 import { colosseumSeats } from "./seating";
-import { focusAt, nowOn, poseAt, umpireAt } from "./show";
+import { type Bout, focusAt, nowOn, poseAt, umpireAt } from "./show";
 import { FIGHT, showTime } from "./state";
 import WallBoards from "./WallBoards";
 
@@ -60,6 +61,11 @@ export default function Arena() {
     };
   }, [made]);
 
+  /** How far into which bout the blows have been shown. */
+  const shownTo = useRef<{ bout: Bout | null; t: number }>({
+    bout: null,
+    t: 0,
+  });
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
     const on = inArena(PLAYER.x, PLAYER.z);
@@ -74,6 +80,30 @@ export default function Arena() {
       equip(b, bout.fighters[side]);
       drive(b, poseAt(bout, side, t), dt);
     }
+    // Hits since the frame before draw blood; not those missed meanwhile.
+    const was = shownTo.current;
+    shownTo.current = { bout, t };
+    if (was.bout === bout && t - was.t < 0.5)
+      for (const w of bout.blows) {
+        if (w.result !== "hit" || w.at <= was.t || w.at > t) continue;
+        const p = poseAt(bout, w.by, t);
+        const q = poseAt(bout, w.by === 0 ? 1 : 0, t);
+        const [px, pz] = toWorld(p.x, p.z);
+        const [qx, qz] = toWorld(q.x, q.z);
+        const d = Math.hypot(qx - px, qz - pz) || 1;
+        const y = ARENA_AT.y + SAND;
+        const last = w === bout.blows.at(-1);
+        bleed(
+          qx,
+          y + 1.2,
+          qz,
+          (qx - px) / d,
+          (qz - pz) / d,
+          last ? 1.5 : 0.9,
+          y,
+        );
+        if (last) mark(qx, y, qz, 0.2, 4);
+      }
 
     const u = umpireAt(bout, t);
     const { walk, jog, rest } = gait(u.speed);

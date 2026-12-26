@@ -6,6 +6,7 @@ import { Color, type Group } from "three";
 import { venueIn } from "../arena/venues";
 import { rodeDown } from "../crime/brawl";
 import { WATER_LEVEL } from "../data/layout";
+import { bleed } from "../fx/blood";
 import { type Agent, allAgents, GROUP } from "../people/agents";
 import { PEOPLE_STATE } from "../people/motion";
 import Citizen, { newPose } from "../walk/Citizen";
@@ -187,7 +188,11 @@ export default function Riders({ walk }: { walk: Walk }) {
     for (const k of takeKnocks("rider"))
       if (HORSE.riding && k.speed > UNSEATS) {
         const i = Number(k.who.slice(5));
-        if (unseat(i, k.nx, k.nz)) rodeDown(k.speed, false);
+        const r = state.riders[i];
+        if (unseat(i, k.nx, k.nz)) {
+          bleed(r.x, r.y + 1.5, r.z, k.nx, k.nz, 0.5);
+          rodeDown(k.speed, false);
+        }
       }
     state.riders.forEach((r, i) => {
       r.on = r.way >= 0;

@@ -37,6 +37,13 @@ function ring(id: RingId, print: string, a: number, b: number, sand: number) {
       const p = this.toLocal(x, z);
       return (p.x / (a - inside)) ** 2 + (p.z / (b - inside)) ** 2 < 1;
     },
+    /** The nearest spot on the sand, in its own frame. */
+    hold(p: { x: number; z: number }, inside: number) {
+      const k = Math.hypot(p.x / (a - inside), p.z / (b - inside));
+      if (k <= 1) return;
+      p.x /= k;
+      p.z /= k;
+    },
     /** Turns a way of facing in its own frame into the world's. */
     yaw: (y: number) => y - f.rot,
   };

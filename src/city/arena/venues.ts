@@ -11,7 +11,7 @@ import {
   outsideCircus,
 } from "../circus/place";
 import type { Seat } from "../walk/seats";
-import { fromArena, goodSeat, inArena } from "./place";
+import { fromArena, goodSeat, inArena, outsideArena } from "./place";
 
 export type VenueId = "colosseum" | "circus";
 export type Venue = {
@@ -23,8 +23,8 @@ export type Venue = {
   /** Metres away, more or less; 0 or less is inside. */
   away: (x: number, z: number) => number;
   seat: (pick: number) => { seat: Seat; stand: [number, number, number] };
-  /** The way out, where there is none on foot. */
-  out?: () => { x: number; z: number; yaw: number };
+  /** Outside again, by its door. */
+  out: () => { x: number; z: number; yaw: number };
 };
 
 export const VENUES: readonly Venue[] = [
@@ -34,6 +34,7 @@ export const VENUES: readonly Venue[] = [
     by: inArena,
     away: (x, z) => fromArena(x, z) - 90,
     seat: goodSeat,
+    out: outsideArena,
   },
   {
     id: "circus",
@@ -47,5 +48,9 @@ export const VENUES: readonly Venue[] = [
 
 export const venueIn = (x: number, z: number) =>
   VENUES.find((v) => v.inside(x, z)) ?? null;
+/** The one whose seats or doors these are, a little wider: for the way in and
+ * out, which is taken at one step. */
+export const venueAbout = (x: number, z: number) =>
+  VENUES.find((v) => v.away(x, z) < 30) ?? null;
 export const venueBy = (x: number, z: number) =>
   VENUES.find((v) => v.by(x, z)) ?? null;

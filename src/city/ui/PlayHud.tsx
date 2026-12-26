@@ -86,15 +86,19 @@ function fighting(): Look {
     line: fresh
       ? fresh.by === "me"
         ? fresh.result === "hit"
-          ? "A hit!"
-          : "On his shield: wait until he is open"
+          ? fresh.counts > 1
+            ? "A heavy hit! It counts twice"
+            : "A hit!"
+          : fresh.result === "opened"
+            ? "His shield is out of the way!"
+            : "On his shield: wait for an opening, or kick it aside"
         : fresh.result === "hit"
           ? "He got through"
           : fresh.result === "away"
             ? "Out of his reach: now!"
             : "Blocked: now he is open!"
       : t < 3
-        ? `First to ${fight.to} hits. Raise your shield as his arm comes down`
+        ? `First to ${fight.to} hits. Hold your shield up as his arm comes down`
         : t > TIME - 15
           ? `The umpire counts: ${Math.max(0, Math.ceil(TIME - t))}`
           : "Watch his sword arm",
@@ -103,7 +107,9 @@ function fighting(): Look {
       fight.level < 2 && now
         ? now === "guard"
           ? "Shield!"
-          : "Strike!"
+          : now === "near"
+            ? "Step in!"
+            : "Strike!"
         : undefined,
   };
 }

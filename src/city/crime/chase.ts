@@ -99,6 +99,21 @@ export const GUARDS: Guard[] = Array.from({ length: GUARDS_MOST }, () => ({
   idle: 0,
 }));
 
+/** Driven back along (nx, nz), as far as there is room, and off his stroke. */
+export function shoveGuard(
+  g: Guard,
+  walk: Walk,
+  nx: number,
+  nz: number,
+  by: number,
+) {
+  const far = walk.clearance(g.x, g.y + 0.9, g.z, nx, 0, nz, by + 0.4) - 0.4;
+  g.x += nx * Math.max(0, far);
+  g.z += nz * Math.max(0, far);
+  g.speed = 0;
+  g.lands = -1;
+}
+
 /** The player's blow at one of them. True if it felled him. */
 export function hitGuard(g: Guard, blow: number) {
   g.health = Math.max(0, g.health - blow);
@@ -285,7 +300,9 @@ export function makeChase(walk: Walk) {
     g.wind -= dt;
     if (g.wind < -4) g.wind = 7 + i;
     const legs = 3.7 + 0.35 * Math.min(3, stars) + (g.wind > 0 ? 0.25 : -0.5);
-    let pace = g.mounted ? (q.riding ? 9.2 : 5.3) : legs;
+    // After a rider their horses gather speed too, a little less of it.
+    const chasing = 9.2 + 0.7 * Math.max(0, q.speed - 9.2);
+    let pace = g.mounted ? (q.riding ? chasing : 5.3) : legs;
     // Slower while he swings: a runner can still slip away from it.
     if (g.lands >= 0) pace *= 0.6;
     // An arm's length off is near enough.
@@ -435,7 +452,7 @@ export function makeChase(walk: Walk) {
         next = enter(GUARDS[i], i, q, mounted) ? 3.5 : 0.8;
       }
       let seen = false;
-      let hits = 0;
+      const hits: Guard[] = [];
       const ease = q.riding ? ON_HORSE : ON_FOOT;
       GUARDS.forEach((g, i) => {
         if (!g.on) return;
@@ -466,7 +483,7 @@ export function makeChase(walk: Walk) {
           Math.hypot(q.x - g.x, q.z - g.z) < arm + more;
         if (g.lands >= 0) {
           g.lands -= dt;
-          if (g.lands < 0 && near(ease.slip)) hits++;
+          if (g.lands < 0 && near(ease.slip)) hits.push(g);
         } else if (
           g.cool <= 0 &&
           near(0) &&

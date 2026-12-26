@@ -12,6 +12,7 @@ import {
 import { DECK, SKY } from "../balloon/flight";
 import { AFT } from "../boat/boat";
 import { FLEET } from "../boat/fleet";
+import { DODGE_S } from "../crime/moves";
 import { DOWN_S } from "../crime/rules";
 import { isThief } from "../crime/state";
 import { inHome } from "../homes/plan";
@@ -199,6 +200,11 @@ function Other({ id }: { id: string }) {
     p.lift = 0;
     p.strike = rr.struck;
     p.weapon = rr.weapon;
+    p.move = rr.move;
+    p.run = rr.run;
+    p.block = rr.guard;
+    const sprung = (Date.now() - rr.dodged) / (DODGE_S * 1000);
+    p.dodge = sprung < 1 ? { t: sprung, x: 0, z: -1 } : null;
     p.fallen = Date.now() - rr.fell < DOWN_S * 1000;
     if (riding) {
       const horse = herd().put(id, s, rr.who.n, dt);

@@ -6,7 +6,10 @@
  */
 import { useSyncExternalStore } from "react";
 import type { WeaponId } from "../crime/kit";
-import { FLAG, NEAR_RATE, type PublicPlayer } from "./protocol";
+import { HANDS, MOVES, type MoveId, type Stance } from "../crime/moves";
+import { bleed } from "../fx/blood";
+import { PLAYER } from "../walk/player";
+import { type BlowEnd, FLAG, NEAR_RATE, type PublicPlayer } from "./protocol";
 import { type FarPlayer, unpackFar, unpackNear } from "./wire";
 
 export type Sample = {
@@ -30,6 +33,12 @@ export type Remote = {
   fell: number;
   /** What was in their hand for it; null for a fist. */
   weapon: WeaponId | null;
+  /** What blow it was, and the count of them; on guard now; and when they
+   * last sprang aside, local ms. */
+  move: MoveId;
+  run: number;
+  guard: boolean;
+  dodged: number;
   /** How far to one side they are drawn, round a cart (walk/Others.tsx). */
   aside: { x: number; z: number };
 };
@@ -104,6 +113,10 @@ export function nearPlayers(packed: string) {
         struck: 0,
         fell: 0,
         weapon: null,
+        move: "quick",
+        run: 0,
+        guard: false,
+        dodged: 0,
         aside: { x: 0, z: 0 },
       };
       remotes.set(who.id, r);
@@ -155,14 +168,48 @@ export function blow(
   to: string,
   left: number,
   weapon: WeaponId | null,
+  move: MoveId,
+  how: BlowEnd,
 ) {
   const a = remotes.get(from);
   if (a) {
     a.struck = Date.now();
     a.weapon = weapon;
+    a.move = move;
+    a.run++;
   }
   const b = remotes.get(to);
-  if (b && left <= 0) b.fell = Date.now();
+  if (!b) {
+    // This player: driven back by it.
+    const s = a && how === "hit" ? placeOf(a, spot) : null;
+    const dx = s ? PLAYER.x - s.x : 9;
+    const dz = s ? PLAYER.z - s.z : 9;
+    const d = Math.hypot(dx, dz) || 1;
+    if (!to || d > 3.4) return;
+    HANDS.px += (dx / d) * MOVES[move].shove;
+    HANDS.pz += (dz / d) * MOVES[move].shove;
+    return;
+  }
+  if (left <= 0) b.fell = Date.now();
+  if (how !== "hit") return;
+  const s = placeOf(b, spot);
+  if (!s) return;
+  // From whoever struck them, or simply before them.
+  const by = a?.samples.at(-1) ?? PLAYER;
+  const dx = s.x - by.x;
+  const dz = s.z - by.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const much = left <= 0 ? 1.4 : (weapon ? 0.9 : 0.4) * MOVES[move].harm;
+  bleed(s.x, s.y + 1.25, s.z, dx / d, dz / d, much);
+}
+const spot: Sample = { t: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, flags: 0 };
+
+/** Another player raises a guard, lets it down, or springs aside. */
+export function stance(id: string, how: Stance) {
+  const r = remotes.get(id);
+  if (!r) return;
+  r.guard = how === "guard";
+  if (how === "dodge") r.dodged = Date.now();
 }
 
 export function remote(id: string) {
