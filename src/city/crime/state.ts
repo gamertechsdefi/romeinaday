@@ -17,6 +17,7 @@ export type Mark =
 export type Foe =
   | { kind: "stranger"; id: number; name: string }
   | { kind: "guard"; id: number; name: string }
+  | { kind: "rider"; id: number; name: string }
   | { kind: "player"; id: string; name: string };
 
 export const CRIME = {
@@ -45,7 +46,14 @@ export const CRIME = {
   dead: 0,
   mark: null as Mark | null,
   /** The hand in a purse: whose, and how far along, seconds. */
-  task: null as { mark: Mark; t: number; of: number; left: boolean } | null,
+  task: null as {
+    mark: Mark;
+    t: number;
+    of: number;
+    left: boolean;
+    /** From someone lying there, who won't feel it. */
+    cold: boolean;
+  } | null,
 };
 
 export const heatNow = () => {

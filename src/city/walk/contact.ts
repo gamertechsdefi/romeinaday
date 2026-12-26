@@ -23,6 +23,10 @@ export type Body = {
    */
   pushes: boolean;
   soft: boolean;
+  /** Goes down before a horse at speed, instead of stopping it. */
+  falls: boolean;
+  /** By what name they hear of a knock, if not by their own key. */
+  who?: string;
 };
 
 /** Half a person's width, in a crowd. */
@@ -36,6 +40,35 @@ const TALL = 1.7;
 
 const bodies = new Map<string, Body & { tick: number }>();
 let tick = 0;
+
+/** A horse going at them faster than this knocks people over, m/s. */
+export const RAM = 3;
+/** Slower than this, touching someone is not a bump. */
+const BUMP = 1;
+/** The same one is not knocked again sooner, seconds. */
+const SPARED = 0.8;
+
+/** The walker, or their horse, ran into someone. */
+export type Knock = {
+  who: string;
+  /** Which way, from the walker; and how fast they came at them. */
+  nx: number;
+  nz: number;
+  speed: number;
+  /** Ridden down, not just bumped into. */
+  down: boolean;
+};
+const knocks: Knock[] = [];
+const spared = new Map<string, number>();
+let clock = 0;
+
+/** Those since the last frame that concern names beginning so. */
+export function takeKnocks(prefix: string) {
+  if (!knocks.length) return [];
+  const mine = knocks.filter((k) => k.who.startsWith(prefix));
+  if (mine.length) for (const k of mine) knocks.splice(knocks.indexOf(k), 1);
+  return mine;
+}
 
 /** Whom the walker leans on: how long, and which way (from the walker). */
 export const TOUCH = { key: "", t: 0, nx: 0, nz: 0 };
@@ -62,6 +95,7 @@ export function stands(
       yaw: 0,
       pushes: true,
       soft: false,
+      falls: false,
       tick,
     };
     bodies.set(key, b);
@@ -75,6 +109,8 @@ export function stands(
 
 export function forgetBodies() {
   bodies.clear();
+  knocks.length = 0;
+  spared.clear();
   TOUCH.key = "";
   TOUCH.t = 0;
   past = "";
@@ -103,6 +139,8 @@ type Meeting = {
   gap: number;
 };
 const met: Meeting[] = [];
+/** Those just ridden down, who are no longer in the way. */
+const over = new Set<string>();
 const FEET = [0];
 const HOOVES = [-0.7, 0, 0.85];
 
@@ -112,7 +150,10 @@ const HOOVES = [-0.7, 0, 0.85];
  */
 export function meet(me: Mover, vx: number, vz: number, dt: number) {
   tick++;
-  const out = { vx, vz };
+  clock += dt;
+  knocks.length = 0;
+  /** `hit`: how hard they ran into someone, metres per second; 0 if not. */
+  const out = { vx, vz, hit: 0, down: false };
   met.length = 0;
   const step = Math.hypot(vx, vz) * dt;
   const sin = Math.sin(me.yaw);
@@ -156,6 +197,29 @@ export function meet(me: Mover, vx: number, vz: number, dt: number) {
   }
   if (still) past = "";
 
+  // Run into: heard of by whoever it was, and ridden down if it was a horse.
+  for (const m of met) {
+    const { b, key } = m;
+    if (key === past) continue;
+    const speed = vx * m.nx + vz * m.nz;
+    if (speed < BUMP || m.gap > speed * dt + 0.02) continue;
+    if ((spared.get(key) ?? 0) > clock) continue;
+    const down = me.riding && b.falls && speed > RAM;
+    spared.set(key, clock + SPARED);
+    knocks.push({ who: b.who ?? key, nx: m.nx, nz: m.nz, speed, down });
+    out.hit = Math.max(out.hit, speed);
+    out.down ||= down;
+    if (down) over.add(key);
+  }
+  if (over.size) {
+    for (const key of over)
+      if ((spared.get(key) ?? 0) <= clock) over.delete(key);
+    for (let i = met.length - 1; i >= 0; i--)
+      if (over.has(met[i].key)) met.splice(i, 1);
+  }
+  if (spared.size > 40)
+    for (const [key, t] of spared) if (t <= clock) spared.delete(key);
+
   /** How fast one may still go towards it. */
   const room = (m: Meeting) => (m.gap > 0 ? m.gap / dt : 0);
   let most = 0;
@@ -163,12 +227,12 @@ export function meet(me: Mover, vx: number, vz: number, dt: number) {
   for (let pass = 0; pass < 4; pass++)
     for (const m of met) {
       if (m.key === past) continue;
-      const over = out.vx * m.nx + out.vz * m.nz - room(m);
-      if (over <= 0) continue;
-      out.vx -= m.nx * over;
-      out.vz -= m.nz * over;
-      if (over > most) {
-        most = over;
+      const more = out.vx * m.nx + out.vz * m.nz - room(m);
+      if (more <= 0) continue;
+      out.vx -= m.nx * more;
+      out.vz -= m.nz * more;
+      if (more > most) {
+        most = more;
         by = m;
       }
     }

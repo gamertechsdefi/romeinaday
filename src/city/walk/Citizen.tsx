@@ -180,6 +180,8 @@ const CAP = new SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, 1.75).scale(
 );
 /** How long a weapon stays out, or fists up, after a blow, seconds. */
 const DRAWN = 3;
+/** A blow from the saddle, seconds. */
+const SADDLE_BLOW_S = 0.55;
 
 const at = new Vector3();
 const ahead = new Vector3();
@@ -192,7 +194,12 @@ function shown(o: Object3D) {
 }
 
 /** Knees out round the horse, hands to the reins, leaning into a gallop. */
-function astride(b: Parameters<typeof aim>[0], { ride, gallop }: Pose) {
+function astride(
+  b: Parameters<typeof aim>[0],
+  { ride, gallop }: Pose,
+  /** The right arm out for a blow, 0..1. */
+  blow: number,
+) {
   b.model.updateMatrixWorld(true);
   aim(b, "spine_01", "spine_03", [0, 1, 0.05 + 0.4 * gallop], ride);
   for (const [s, x] of [
@@ -202,8 +209,22 @@ function astride(b: Parameters<typeof aim>[0], { ride, gallop }: Pose) {
     aim(b, `thigh_${s}`, `calf_${s}`, [x * 0.62, -0.62, 0.62], ride);
     aim(b, `calf_${s}`, `foot_${s}`, [x * 0.02, -1, -0.32], ride);
     aim(b, `foot_${s}`, `ball_${s}`, [x * 0.2, -0.35, 1], ride);
-    aim(b, `upperarm_${s}`, `lowerarm_${s}`, [x * 0.2, -1, 0.3], ride);
-    aim(b, `lowerarm_${s}`, `hand_${s}`, [x * -0.3, 0.05, 1], ride);
+    const k = s === "r" ? blow : 0;
+    const mix = (a: number, c: number) => a + (c - a) * k;
+    aim(
+      b,
+      `upperarm_${s}`,
+      `lowerarm_${s}`,
+      [x * mix(0.2, 0.9), mix(-1, -0.25), mix(0.3, 0.45)],
+      ride,
+    );
+    aim(
+      b,
+      `lowerarm_${s}`,
+      `hand_${s}`,
+      [x * mix(-0.3, 0.7), mix(0.05, -0.7), mix(1, 0.4)],
+      ride,
+    );
   }
 }
 
@@ -406,7 +427,6 @@ export default function Citizen({
       }
       hand.visible =
         (state.since < DRAWN || pose.shield != null) &&
-        pose.ride < 0.5 &&
         !pose.swim &&
         !pose.drive &&
         !pose.oar;
@@ -418,7 +438,7 @@ export default function Citizen({
 
     const want = new Map<Clip, number>();
     if (pose.fallen) want.set("Idle_Loop", 1);
-    else if (state.blow > 0.1) want.set("Sword_Attack", 1);
+    else if (state.blow > 0.1 && pose.ride < 0.5) want.set("Sword_Attack", 1);
     else if (state.sit === "entering") want.set("Sitting_Enter", 1);
     else if (state.sit === "seated") want.set("Sitting_Idle_Loop", 1);
     else if (state.sit === "leaving") want.set("Sitting_Exit", 1);
@@ -456,7 +476,14 @@ export default function Citizen({
     model.rotation.x = tilt - (fall * Math.PI) / 2;
     model.position.y = pose.lift * Math.cos(tilt) + 0.13 * fall;
     model.position.z = pose.lift * Math.sin(tilt);
-    if (pose.ride > 0) astride(body, pose);
+    if (pose.ride > 0)
+      astride(
+        body,
+        pose,
+        state.since < SADDLE_BLOW_S
+          ? Math.sin((state.since / SADDLE_BLOW_S) * Math.PI)
+          : 0,
+      );
     model.rotation.y = 0;
     const ease = 1 - Math.exp(-dt * 5);
     state.wet += (Number(!!pose.swim) - state.wet) * ease * 1.4;

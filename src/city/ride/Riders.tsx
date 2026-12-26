@@ -4,17 +4,18 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Color, type Group } from "three";
 import { venueIn } from "../arena/venues";
+import { rodeDown } from "../crime/brawl";
 import { WATER_LEVEL } from "../data/layout";
 import { type Agent, allAgents, GROUP } from "../people/agents";
 import { PEOPLE_STATE } from "../people/motion";
 import Citizen, { newPose } from "../walk/Citizen";
-import { HORSE_BODY } from "../walk/contact";
+import { HORSE_BODY, takeKnocks } from "../walk/contact";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
 import { dropHorse, herd } from "./herd";
 import { HORSE, SADDLE } from "./horse";
-import { RIDERS } from "./riders-out";
+import { RIDERS, RISES_S, type RiderOut, unseat } from "./riders-out";
 import {
   ABROAD,
   ASIDE,
@@ -52,11 +53,13 @@ const LOOKS = Array.from({ length: MOST }, (_, i) => ({
 
 const PASSING = 1e6;
 
-type Rider = Rides & {
-  /** Which street, PASSING for a way of their own, or -1. */
-  way: number;
-  y: number;
-};
+type Rider = Rides &
+  RiderOut & {
+    /** Which street, PASSING for a way of their own, or -1. */
+    way: number;
+  };
+/** Ridden into at this pace, they lose their seat, metres per second. */
+const UNSEATS = 5;
 
 /** The long, straight walks of the city's own people: open the whole way. */
 function streets(agents: readonly Agent[]) {
@@ -88,8 +91,15 @@ function Body({ i, riders }: { i: number; riders: Rider[] }) {
     o.rotation.y = r.yaw;
     const p = pose.current;
     const h = herd().put(key, r, i * 2 + 4, Math.min(dt, 0.1));
-    p.ride = 1;
-    p.lift = SADDLE + h.rise;
+    // Thrown: on the ground beside it, and then up again.
+    const seat = r.down > 0 ? 0 : 1;
+    p.ride += (seat - p.ride) * Math.min(1, dt * (seat ? 5 : 9));
+    if (Math.abs(seat - p.ride) < 0.01) p.ride = seat;
+    p.fallen = r.down > RISES_S;
+    const by = (1 - p.ride) * 1.05 * r.off;
+    o.position.x += Math.cos(r.yaw) * by;
+    o.position.z -= Math.sin(r.yaw) * by;
+    p.lift = (SADDLE + h.rise) * p.ride;
     p.tilt = h.tilt;
   });
   return (
@@ -115,6 +125,9 @@ export default function Riders({ walk }: { walk: Walk }) {
         { length: MOST },
         (_, i): Rider => ({
           way: -1,
+          on: false,
+          down: 0,
+          off: 1,
           path: [],
           s: 0,
           dir: 1,
@@ -139,12 +152,14 @@ export default function Riders({ walk }: { walk: Walk }) {
   useEffect(
     () => () => {
       RIDERS.out = 0;
+      RIDERS.all = [];
       for (let i = 0; i < MOST; i++) ABROAD.delete(`rider${i}`);
     },
     [],
   );
 
   useEffect(() => {
+    RIDERS.all = state.riders;
     // For tests in development, like `__walk`.
     if (process.env.NODE_ENV !== "production")
       Object.assign(window, { __riders: state.riders });
@@ -169,8 +184,15 @@ export default function Riders({ walk }: { walk: Walk }) {
           ? 3
           : MOST
         : 0;
+    for (const k of takeKnocks("rider"))
+      if (HORSE.riding && k.speed > UNSEATS) {
+        const i = Number(k.who.slice(5));
+        if (unseat(i, k.nx, k.nz)) rodeDown(k.speed, false);
+      }
     state.riders.forEach((r, i) => {
+      r.on = r.way >= 0;
       if (r.way < 0) return;
+      r.down = Math.max(0, r.down - dt);
       ride(r, `rider${i}`, walk, dt);
       const d = Math.hypot(r.x - PLAYER.x, r.z - PLAYER.z);
       if (i >= open || d > FAR) {
@@ -212,6 +234,8 @@ function enter(r: Rider, ways: Agent[], all: Rider[]) {
     const dx = a.bx - a.ax;
     const dz = a.bz - a.az;
     const len = Math.hypot(dx, dz);
+    // Cut short since (walk/mend.ts).
+    if (len < LONG) return;
     const off = (s: number) =>
       Math.hypot(
         a.ax + (dx * s) / len - PLAYER.x,
@@ -333,6 +357,7 @@ function start(r: Rider) {
   r.gait = 1;
   r.stuck = 0;
   r.jam = 0;
+  r.down = 0;
 }
 
 /** Clear of the walls from the start; and not on top of anyone. */
@@ -381,7 +406,9 @@ function ride(r: Rider, key: string, walk: Walk, dt: number) {
   const ahead = px * Math.sin(r.yaw) + pz * Math.cos(r.yaw);
   const aside = Math.abs(px * Math.cos(r.yaw) - pz * Math.sin(r.yaw));
   const held = ahead > 0 && ahead < 2.4 + r.speed * 0.8 && aside < 1.1;
-  advance(r, others, () => room(r, walk), held, dt);
+  // Without its rider the horse stands where it is.
+  if (r.down > 0) r.speed = 0;
+  else advance(r, others, () => room(r, walk), held, dt);
   ABROAD.set(key, {
     ...GOING,
     x: r.x,

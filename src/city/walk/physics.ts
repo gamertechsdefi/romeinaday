@@ -476,6 +476,14 @@ export function createWalk(
       return hit ? hit.timeOfImpact : max;
     },
 
+    /** Whether what is solid at (x, z) has been built yet. */
+    built(x: number, z: number) {
+      if (!regions.has(key(Math.floor(x / REGION), Math.floor(z / REGION))))
+        return false;
+      const cell = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+      return !cell || cell.tris.length === 0 || cell.collider !== null;
+    },
+
     /**
      * The top of whatever is solid under (x, z), looking from `y` + `up` down
      * to `y` - `down`; null if nothing is there. For standing the townspeople

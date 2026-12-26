@@ -23,9 +23,20 @@ import {
   Vector3,
 } from "three";
 import { venueIn } from "../arena/venues";
-import { brawl, FOES, type Foe, LIES_S, provoke } from "../crime/brawl";
+import { BALLOON } from "../balloon/flight";
+import {
+  brawl,
+  FOES,
+  type Foe,
+  floored,
+  LIES_S,
+  provoke,
+  scare,
+  trample,
+  tumble,
+} from "../crime/brawl";
 import { GUARDS } from "../crime/chase";
-import { CRIME, jailed, laidLow } from "../crime/state";
+import { CRIME, jailed, laidLow, note } from "../crime/state";
 import { type Agent, allAgents, SKIN_TONES } from "../people/agents";
 import { CLOTH, roleOf } from "../people/identity";
 import { agentOut, PEOPLE_STATE } from "../people/motion";
@@ -61,7 +72,7 @@ import {
   WEARS,
 } from "./bystanders";
 import { carry } from "./carry";
-import { bodiesNow, GIRTH, stands, TOUCH } from "./contact";
+import { bodiesNow, GIRTH, stands, TOUCH, takeKnocks } from "./contact";
 import { FACES } from "./faces";
 import { fists } from "./fists";
 import {
@@ -74,6 +85,7 @@ import {
   PASSENGER,
 } from "./haulage";
 import { MINDED, makeJostle } from "./jostle";
+import { makeMender } from "./mend";
 import type { Walk } from "./physics";
 import { PLAYER } from "./player";
 import { type Mover, makeTraffic, mover, widest } from "./traffic";
@@ -98,7 +110,20 @@ const buildOf = (a: Agent): Build =>
 const SLOTS: Record<Build, number> = { male: 12, female: 6, child: 3 };
 const REACH = 42;
 /** They push past the player, and can be squeezed past themselves. */
-const CROWD = { soft: true };
+const CROWD = { soft: true, falls: true };
+/** Children are only ever in the way. */
+const CHILD = { soft: true, falls: false };
+/** How many see the player coming and step aside: on foot, and on a horse.
+ * The rest have their minds on something else, until they are bumped into. */
+const HEEDS = { foot: 0.4, horse: 0.5 };
+/** Run into at least this fast by someone on foot, they may fall. */
+const BOWLED = 3.4;
+const WORDS = [
+  "Watch where you're going!",
+  "Mind yourself, friend!",
+  "Have you no eyes?",
+  "By Hercules, look out!",
+];
 /** How far they reach, before, behind and to the side (haulage.ts). */
 const CART = [3.75, 1, 0.85] as const;
 const LITTER = [1.6, 1.6, 0.75] as const;
@@ -220,6 +245,14 @@ type Slot = {
   side: number;
   leanX: number;
   leanZ: number;
+  /** Whether they have seen the player coming; asked once each time. */
+  met: "" | "foot" | "horse";
+  heeds: boolean;
+  /** Bumped into: which way they reel and how fast, and how far they tip. */
+  kx: number;
+  kz: number;
+  tip: number;
+  prone: boolean;
   swing: number;
   /** The agent shown, or -1. */
   agent: number;
@@ -288,12 +321,46 @@ function place(a: Agent, time: number) {
   return at;
 }
 
+/** Bumped into: a step or two that way, unless there is a wall. */
+function reel(s: Slot, p: typeof at, walk: Walk, dt: number) {
+  s.tip = Math.max(0, s.tip - dt * 1.7);
+  const v = Math.hypot(s.kx, s.kz);
+  if (v < 0.05) return;
+  const [ux, uz] = [s.kx / v, s.kz / v];
+  const room =
+    walk.clearance(
+      p.x + s.ox,
+      s.y + 0.9,
+      p.z + s.oz,
+      ux,
+      0,
+      uz,
+      v * dt + 0.35,
+    ) - 0.32;
+  const by = Math.max(0, Math.min(v * dt, room));
+  s.ox += ux * by;
+  s.oz += uz * by;
+  s.leanX += ux * by;
+  s.leanZ += uz * by;
+  const k = Math.exp(-dt * 5);
+  s.kx *= k;
+  s.kz *= k;
+}
+
 /**
  * Out of the player's way: to the side as the two come towards each other,
  * further and faster before a horse; and whoever just stands there shifts a
  * little when leant on. They drift back once there is room again.
  */
-function giveWay(s: Slot, key: string, p: typeof at, walk: Walk, dt: number) {
+function giveWay(
+  s: Slot,
+  key: string,
+  p: typeof at,
+  walk: Walk,
+  dt: number,
+  /** Children always look out. */
+  wary: boolean,
+) {
   const rx = PLAYER.x - p.x;
   const rz = PLAYER.z - p.z;
   const d = Math.hypot(rx, rz);
@@ -301,8 +368,15 @@ function giveWay(s: Slot, key: string, p: typeof at, walk: Walk, dt: number) {
   let wx = 0;
   let wz = 0;
   let quick = 1.5;
+  const how = hoofs ? "horse" : "foot";
+  if (d > (hoofs ? 16 : 4.5)) s.met = "";
+  else if (s.met !== how) {
+    s.met = how;
+    s.heeds = wary || Math.random() < HEEDS[how];
+  }
   if (d < (hoofs ? 14 : 3.5) && Math.abs(PLAYER.y - s.y) < 2.2) {
-    if (hoofs) {
+    if (!s.heeds) s.side = 0;
+    else if (hoofs) {
       const hx = Math.sin(HORSE.yaw);
       const hz = Math.cos(HORSE.yaw);
       const along = -(rx * hx + rz * hz);
@@ -741,6 +815,12 @@ function makeSlot(kit: Kit, build: Build): Slot {
     side: 0,
     leanX: 0,
     leanZ: 0,
+    met: "",
+    heeds: true,
+    kx: 0,
+    kz: 0,
+    tip: 0,
+    prone: false,
     swing: 0,
     agent: -1,
     yaw: 0,
@@ -992,6 +1072,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       light,
       lengths,
       jostle: makeJostle(),
+      mender: makeMender(),
       haulage,
       traffic: makeTraffic(),
       /** The clothes of those who lie back, cut when first wanted. */
@@ -1012,6 +1093,8 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       carts: [] as Agent[],
       hauled: new Map<number, Hauled>(),
       hauls: [] as Hauled[],
+      /** Until someone may complain again, seconds. */
+      quiet: 0,
     }),
     [],
   );
@@ -1087,6 +1170,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       state.stamp = new Int32Array(agents.length);
       state.looks.clear();
       crowd.jostle.clear();
+      crowd.mender.clear();
       state.carts = agents.filter((a) => a.kind !== "person");
       state.hauled.clear();
       crowd.traffic.clear();
@@ -1097,6 +1181,79 @@ export default function Townspeople({ walk }: { walk: Walk }) {
     const px = PLAYER.x;
     const pz = PLAYER.z;
     const stamp = state.frame + 1;
+    // No one's walk runs into a wall.
+    crowd.mender.step(agents, walk, px, pz, time, (i) => {
+      const k = state.carts.indexOf(agents[i]);
+      const h = state.hauled.get(k);
+      if (!h) return;
+      for (const c of h.crew) if (c.slot) c.slot.agent = -1;
+      state.hauled.delete(k);
+    });
+    // Whoever the player, or their horse, ran into since the last frame.
+    state.quiet -= dt;
+    const { hour } = PEOPLE_STATE;
+    for (const k of takeKnocks("crowd")) {
+      const i = Number(k.who.slice(5));
+      const a = agents[i];
+      const s = crowd.slots.find((q) => q.agent === i);
+      if (!a || !s) continue;
+      // Not while there is a hand in their purse.
+      const at = CRIME.task?.mark;
+      if (at?.kind === "stranger" && at.id === i && !k.down) continue;
+      const here = () => found(i, a);
+      s.heeds = true;
+      if (k.down) {
+        trample(i, a, here(), hour, k);
+        // Those who saw it run for it.
+        let runs = 0;
+        for (const q of crowd.slots) {
+          const b = agents[q.agent];
+          if (q === s || !b || !fairGame(b) || runs > 2) continue;
+          const at = found(q.agent, b);
+          if (Math.hypot(at.x - px, at.z - pz) > 8 || Math.random() < 0.4)
+            continue;
+          runs++;
+          scare(q.agent, b, at, hour);
+        }
+        continue;
+      }
+      if (FOES.has(i)) continue;
+      if (
+        k.speed > BOWLED &&
+        !HORSE.riding &&
+        fairGame(a) &&
+        Math.random() < 0.5
+      )
+        tumble(i, a, here(), hour, k);
+      else {
+        const hard = Math.min(3.4, 0.8 + k.speed * 0.6);
+        s.kx = k.nx * hard;
+        s.kz = k.nz * hard;
+        s.tip = Math.min(1, 0.35 + k.speed * 0.16);
+      }
+      if (state.quiet <= 0 && k.speed > 1.2 && fairGame(a)) {
+        state.quiet = 9;
+        note(WORDS[Math.floor(Math.random() * WORDS.length)], 2000);
+      }
+    }
+    // And under a balloon coming down, or dragging along.
+    const fast = Math.hypot(BALLOON.vx, BALLOON.vy, BALLOON.vz);
+    if (BALLOON.on && BALLOON.height < 2.2 && fast > 0.6)
+      for (const s of crowd.slots) {
+        const a = agents[s.agent];
+        if (!a || FOES.has(s.agent) || Math.abs(s.y - BALLOON.y) > 2.2)
+          continue;
+        const at = found(s.agent, a);
+        const nx = at.x - BALLOON.x;
+        const nz = at.z - BALLOON.z;
+        const d = Math.hypot(nx, nz);
+        if (d > 1.3) continue;
+        tumble(s.agent, a, at, hour, {
+          nx: d > 0.01 ? nx / d : 1,
+          nz: d > 0.01 ? nz / d : 0,
+          speed: 4,
+        });
+      }
     // Carts and litters: how each stands, and where people must make way.
     const ways: Parameters<typeof crowd.jostle.cart>[0][] = [];
     const { hauls } = state;
@@ -1530,6 +1687,10 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       s.side = 0;
       s.leanX = 0;
       s.leanZ = 0;
+      s.met = "";
+      s.kx = 0;
+      s.kz = 0;
+      s.tip = 0;
       restyle(s.model.children[0], lookOf(a, build));
       const p = whereNow(i, a, time);
       jostle.stray(i, p);
@@ -1569,7 +1730,11 @@ export default function Townspeople({ walk }: { walk: Walk }) {
         // In a fight they go where they like, from where they stood.
         s.ox = 0;
         s.oz = 0;
-      } else giveWay(s, key, p, walk, dt);
+        s.tip = 0;
+      } else {
+        reel(s, p, walk, dt);
+        giveWay(s, key, p, walk, dt, !fairGame(a));
+      }
       p.x += s.ox;
       p.z += s.oz;
 
@@ -1583,19 +1748,39 @@ export default function Townspeople({ walk }: { walk: Walk }) {
           : s.y + (y - s.y) * Math.min(1, dt * 12);
       s.model.position.set(p.x, s.y, p.z);
       DRAWN.set(s.agent, { x: p.x, z: p.z });
-      if (foe?.mode !== "dead" && Math.hypot(p.x - px, p.z - pz) < 8)
-        stands(key, p.x, s.y, p.z, CROWD);
+      const lies = !!foe && floored(foe);
+      if (!lies && Math.hypot(p.x - px, p.z - pz) < 8)
+        stands(key, p.x, s.y, p.z, fairGame(a) ? CROWD : CHILD);
 
       // Turn to face the way they go, quickly at the end of a walk.
-      const want = Math.atan2(p.dx, p.dz);
+      const want =
+        s.tip > 0 && !p.moving
+          ? Math.atan2(px - p.x, pz - p.z)
+          : Math.atan2(p.dx, p.dz);
       let turn = want - s.yaw;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       s.yaw += turn * Math.min(1, dt * TURN);
       s.model.rotation.y = s.yaw;
-      // Killed: down on their back.
-      s.fall = foe?.mode === "dead" ? Math.min(1, s.fall + dt * 2.2) : 0;
-      s.model.rotation.x = (-(s.fall ** 2) * Math.PI) / 2;
-      s.model.position.y += 0.13 * s.fall;
+      // Knocked down, or killed: on their back, or on their face.
+      if (lies) s.prone = foe.prone;
+      s.fall = lies
+        ? Math.min(
+            1,
+            s.fall + dt * (foe.mode === "down" || foe.h > 0 ? 4 : 2.2),
+          )
+        : Math.max(0, s.fall - dt * 1.6);
+      s.model.rotation.x = ((s.prone ? 1 : -1) * s.fall ** 2 * Math.PI) / 2;
+      s.model.rotation.z = 0;
+      s.model.position.y += 0.13 * s.fall + (foe?.h ?? 0);
+      if (s.tip > 0) {
+        // Off balance, the way they were pushed.
+        const v = Math.hypot(s.kx, s.kz) || 1;
+        const sin = Math.sin(s.yaw);
+        const cos = Math.cos(s.yaw);
+        const by = Math.sin(s.tip * Math.PI) * 0.3;
+        s.model.rotation.x += ((s.kx * sin + s.kz * cos) / v) * by;
+        s.model.rotation.z = (-(s.kx * cos - s.kz * sin) / v) * by;
+      }
       if (foe && foe.blows !== s.blows) {
         s.blows = foe.blows;
         s.punch = 0;

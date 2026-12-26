@@ -82,6 +82,13 @@ export function allAgents(): readonly Agent[] {
   return all;
 }
 
+/** Told when someone's walk is not what it was (walk/mend.ts). */
+let changed: ((index: number) => void) | null = null;
+export function onWalkChanged(then: typeof changed) {
+  changed = then;
+}
+export const walkChanged = (index: number) => changed?.(index);
+
 export function agentAt(index: number): Agent | undefined {
   return all[index];
 }

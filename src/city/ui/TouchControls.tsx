@@ -318,7 +318,7 @@ export default function TouchControls() {
   const other = promptDoes(alt);
   // Taking back what was stolen is no crime: it needs no change of set.
   const mine = !!steal?.startsWith("Take");
-  const able = !aloft && mode === null && !water && horse !== "riding";
+  const able = !aloft && mode === null && !water;
   const rough = able && (asked && asked.in === danger ? asked.rough : danger);
   const swap = able && (rough || danger || !!foe || (!!steal && !mine));
 
@@ -479,7 +479,8 @@ export default function TouchControls() {
       second: haste,
       upper: theft ?? here,
       upper2: jump,
-      side: (theft && here) ?? eat ?? ride,
+      // On a horse, getting down comes first: a purse can't be reached.
+      side: horse === "riding" ? ride : ((theft && here) ?? eat ?? ride),
     };
   else
     pad = {

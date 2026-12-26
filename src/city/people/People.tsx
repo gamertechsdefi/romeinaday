@@ -33,7 +33,14 @@ import { loft } from "../circus/horses";
 import type { Economy } from "../economy/simulate";
 import { getCity, subscribeCity } from "../state/store";
 import { GRID_SEGMENTS, groundGrid } from "../world/heightfield";
-import { type Agent, GROUP, type Kind, SKIN_TONES, setAgents } from "./agents";
+import {
+  type Agent,
+  GROUP,
+  type Kind,
+  onWalkChanged,
+  SKIN_TONES,
+  setAgents,
+} from "./agents";
 import { generatePeople } from "./generatePeople";
 import {
   agentOut,
@@ -547,6 +554,7 @@ function buildTile(base: BufferGeometry, list: Agent[], density: number) {
       Math.hypot(a.bx - cx, a.bz - cz),
     );
   }
+  g.userData.agents = list;
   g.userData.lods = list.map((a) => a.lod);
   g.instanceCount = countFor(g, density);
   // Hills, the Circus seats and figures grown with distance, all inside.
@@ -728,6 +736,27 @@ export default function People({ quality }: { quality: PeopleQuality }) {
     };
   }, [built]);
 
+  // A walk cut short where it ran into something: drawn so from here on.
+  const redo = useRef(0);
+  useEffect(() => {
+    const where = new Map<Agent, [InstancedBufferGeometry, number]>();
+    for (const { geometry } of built.tiles)
+      (geometry.userData.agents as Agent[]).forEach((a, i) => {
+        where.set(a, [geometry, i]);
+      });
+    onWalkChanged((index) => {
+      const a = built.agents[index];
+      const at = where.get(a);
+      if (!at) return;
+      const [g, i] = at;
+      write(g, a, i);
+      for (const name of ["aSeg", "aMove", "aExtra"])
+        g.attributes[name].needsUpdate = true;
+      redo.current ||= PEOPLE_CLOCK.value + 0.5;
+    });
+    return () => onWalkChanged(null);
+  }, [built]);
+
   // The device's budget: fewer figures on slower machines.
   useEffect(() => {
     PEOPLE_STATE.density = DENSITY[quality];
@@ -794,8 +823,11 @@ export default function People({ quality }: { quality: PeopleQuality }) {
     }
 
     const { x, z } = camera.position;
-    if (MID.z === 0 || Math.hypot(x - MID.x, z - MID.y) > REPICK)
+    const stale = redo.current > 0 && PEOPLE_CLOCK.value > redo.current;
+    if (stale || MID.z === 0 || Math.hypot(x - MID.x, z - MID.y) > REPICK) {
+      redo.current = 0;
       pickFull(built.full.geometry, built.agents, x, z);
+    }
 
     // A marker over the one picked out of the crowd.
     const m = marker.current;

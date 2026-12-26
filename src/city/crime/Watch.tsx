@@ -9,12 +9,14 @@ import { placeOf, remote, type Sample, seenPlayers } from "../net/presence";
 import { FLAG } from "../net/protocol";
 import { dropHorse, herd } from "../ride/herd";
 import { HORSE, SADDLE } from "../ride/horse";
+import { RIDERS, unseat } from "../ride/riders-out";
 import { swims } from "../swim/place";
 import Citizen, { newPose } from "../walk/Citizen";
+import { type Knock, takeKnocks } from "../walk/contact";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { personAt, STREET, turnOn } from "../walk/Townspeople";
-import { FOES, strike } from "./brawl";
+import { FOES, floored, LIES_S, rodeDown, strike, trampling } from "./brawl";
 import { GUARDS, GUARDS_MOST, hitGuard, makeChase } from "./chase";
 import { blowOf } from "./kit";
 import {
@@ -26,6 +28,7 @@ import {
   NOTICED,
   PICK_S,
   REACH,
+  REST_S,
   ROB_S,
   SLIPS,
 } from "./rules";
@@ -62,6 +65,7 @@ function Guardsman({ i }: { i: number }) {
   const group = useRef<Group>(null);
   const pose = useRef(newPose());
   const key = `guard${i}`;
+  const touch = useMemo(() => ({ falls: true, who: key }), [key]);
   useEffect(() => () => dropHorse(key), [key]);
   useFrame((_, delta) => {
     const g = GUARDS[i];
@@ -88,7 +92,7 @@ function Guardsman({ i }: { i: number }) {
   });
   return (
     <group ref={group} visible={false}>
-      <Citizen pose={pose.current} character={LOOKS[i]} watch />
+      <Citizen pose={pose.current} character={LOOKS[i]} watch touch={touch} />
     </group>
   );
 }
@@ -98,7 +102,9 @@ const sample: Sample = { t: 0, x: 0, y: 0, z: 0, yaw: 0, speed: 0, flags: 0 };
 /** Where a mark is now, or null if gone. */
 function whereIs(m: Mark | Foe): { x: number; z: number } | null {
   if (m.kind === "guard") return GUARDS[m.id];
-  if (m.kind === "stranger") return personAt(m.id);
+  if (m.kind === "rider") return RIDERS.all[m.id] ?? null;
+  // The dead too, for their purse.
+  if (m.kind === "stranger") return FOES.get(m.id) ?? personAt(m.id);
   const r = remote(m.id);
   return r ? placeOf(r, sample) : null;
 }
@@ -113,7 +119,8 @@ function findFoe(): Foe | null {
     bestD = d;
     return true;
   };
-  for (const id of seenPlayers()) {
+  // Not another player from the saddle.
+  for (const id of HORSE.riding ? [] : seenPlayers()) {
     const r = remote(id);
     const s = r && placeOf(r, sample);
     if (!s || s.flags & FLAG.asleep || swims(s.y)) continue;
@@ -124,6 +131,10 @@ function findFoe(): Foe | null {
     if (g.on && g.down <= 0 && nearer(g.x, g.z))
       best = { kind: "guard", id: i, name: "Watchman" };
   });
+  RIDERS.all.forEach((r, i) => {
+    if (r.on && r.down <= 0 && nearer(r.x, r.z))
+      best = { kind: "rider", id: i, name: "Rider" };
+  });
   // Whoever is fighting back comes before those only passing.
   for (const [i, f] of FOES)
     if (f.mode !== "dead" && nearer(f.x, f.z))
@@ -132,6 +143,22 @@ function findFoe(): Foe | null {
   return STREET.i >= 0 && STREET.d < 1.7
     ? { kind: "stranger", id: STREET.i, name: "passer-by" }
     : null;
+}
+
+/** One of the watch, run into by the player's horse. */
+function ramGuard(k: Knock, walk: Walk) {
+  const g = GUARDS[Number(k.who.slice(5))];
+  if (!g?.on || g.down > 0 || g.mounted || !k.down) return;
+  const felled = hitGuard(g, trampling(k.speed));
+  hitThem("Watchman", g.health);
+  rodeDown(k.speed, felled);
+  if (felled) return;
+  // Knocked out of the way, as far as there is room.
+  const far = walk.clearance(g.x, g.y + 0.9, g.z, k.nx, 0, k.nz, 1.6) - 0.4;
+  g.x += k.nx * Math.max(0, far);
+  g.z += k.nz * Math.max(0, far);
+  g.speed = 0;
+  g.lands = -1;
 }
 
 /** The nearest purse there is to put a hand in. */
@@ -156,6 +183,22 @@ function findMark(): Mark | null {
     }
   }
   if (best) return best;
+  // Whoever lies there, or is on the way off, as long as they aren't fighting.
+  let lying: Mark | null = null;
+  let lyingD = REACH;
+  for (const [i, f] of FOES) {
+    if (f.robbed || f.mode === "fight") continue;
+    if (f.mode === "dead" && f.t > LIES_S) continue;
+    const d = Math.hypot(f.x - PLAYER.x, f.z - PLAYER.z);
+    if (d >= lyingD) continue;
+    lyingD = d;
+    lying = {
+      kind: "stranger",
+      id: i,
+      label: floored(f) ? "Empty their purse" : "Pick a pocket",
+    };
+  }
+  if (lying) return lying;
   return STREET.i >= 0 && STREET.d < 1.7 && !FOES.has(STREET.i)
     ? { kind: "stranger", id: STREET.i, label: "Pick a pocket" }
     : null;
@@ -200,8 +243,7 @@ export default function Watch({ walk }: { walk: Walk }) {
     const out = !down && !jailed();
 
     /* The hand in the purse. */
-    const able =
-      !HORSE.riding &&
+    const free =
       !CRIME.hiding &&
       !walk.state.swimming &&
       !inside &&
@@ -211,11 +253,13 @@ export default function Watch({ walk }: { walk: Walk }) {
       !PLAYER.aloft &&
       !life?.carrying &&
       !life?.basket;
+    // A blow can be struck from the saddle; a purse is out of reach.
+    const able = free && !HORSE.riding;
     look.current -= dt;
     if (look.current <= 0) {
       look.current = 0.2;
       CRIME.mark = able && !CRIME.task ? findMark() : null;
-      CRIME.foe = able ? findFoe() : null;
+      CRIME.foe = free ? findFoe() : null;
       const f = CRIME.foe;
       if (
         f &&
@@ -225,11 +269,13 @@ export default function Watch({ walk }: { walk: Walk }) {
       )
         hostileAt.current = now;
     }
+    for (const k of takeKnocks("guard")) ramGuard(k, walk);
     const foe = CRIME.foe;
-    if (CRIME.hit && foe && able && now - CRIME.struckAt > BLOW_GAP_S * 1000) {
+    if (CRIME.hit && foe && free && now - CRIME.struckAt > BLOW_GAP_S * 1000) {
       CRIME.struckAt = now;
       const them = whereIs(foe);
-      if (them) PLAYER.yaw = Math.atan2(them.x - PLAYER.x, them.z - PLAYER.z);
+      if (them && !HORSE.riding)
+        PLAYER.yaw = Math.atan2(them.x - PLAYER.x, them.z - PLAYER.z);
       CRIME.at = now;
       CRIME.task = null;
       if (foe.kind === "player") lifeActions.strike(foe.id, foe.name);
@@ -242,6 +288,12 @@ export default function Watch({ walk }: { walk: Walk }) {
           else wrong(HEAT.watch);
         }
         if (felled) note("He is down, and the rest will want you for it");
+      } else if (foe.kind === "rider") {
+        const r = RIDERS.all[foe.id];
+        if (r && unseat(foe.id, r.x - PLAYER.x, r.z - PLAYER.z)) {
+          note("Off his horse!", 1800);
+          if (!lifeActions.brawl("hit")) wrong(HEAT.struck);
+        }
       } else {
         const f = turnOn(foe.id);
         if (f && f.mode !== "dead") {
@@ -262,13 +314,29 @@ export default function Watch({ walk }: { walk: Walk }) {
     const wrongdoing = () => {
       CRIME.at = Date.now();
     };
-    if (CRIME.press && CRIME.mark && !CRIME.task) {
+    if (CRIME.press && HORSE.riding) note("Get down from your horse to steal");
+    else if (CRIME.press && (life?.carrying || life?.basket))
+      note("Your hands are full");
+    const lain =
+      CRIME.mark?.kind === "stranger" ? FOES.get(CRIME.mark.id) : undefined;
+    const cold = !!lain && floored(lain);
+    if (
+      CRIME.press &&
+      CRIME.mark?.kind === "stranger" &&
+      !CRIME.task &&
+      !cold &&
+      now - CRIME.at < REST_S * 1000
+    )
+      // Said at once, not after they have stood there for nothing.
+      note("Not so soon: lie low a moment");
+    else if (CRIME.press && CRIME.mark && !CRIME.task) {
       const mark = CRIME.mark;
       const task = {
         mark,
         t: 0,
         of: mark.kind === "stranger" ? PICK_S : ROB_S,
         left: false,
+        cold,
       };
       CRIME.task = task;
       if (mark.kind !== "stranger")
@@ -293,15 +361,19 @@ export default function Watch({ walk }: { walk: Walk }) {
           wrongdoing();
           const id = task.mark.id;
           const was = life.heat;
-          lifeActions.act({ type: "pickPocket" }).then(() => {
+          const { cold } = task;
+          lifeActions.act({ type: "pickPocket", cold }).then((ok) => {
+            const f = FOES.get(id);
+            if (ok && f) f.robbed = true;
+            if (cold) return;
             // Felt it: they won't stand for that.
             if (heatNow() - was >= HEAT.noticed - 1) turnOn(id);
           });
-        } else if (now - CRIME.at < 5000) {
-          note("Not so soon: lie low a moment");
         } else {
           wrongdoing();
-          const felt = Math.random() < NOTICED;
+          const felt = !task.cold && Math.random() < NOTICED;
+          const f = FOES.get(task.mark.id);
+          if (f && !felt) f.robbed = true;
           wrong(felt ? HEAT.noticed : HEAT.picked);
           if (felt) turnOn(task.mark.id);
           else earn(1 + Math.floor(Math.random() * 4));

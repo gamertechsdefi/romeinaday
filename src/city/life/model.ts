@@ -286,7 +286,8 @@ export type Action =
   | { type: "hireBoat" }
   | { type: "sellFish" }
   | { type: "cookFish" }
-  | { type: "pickPocket" }
+  /** `cold`: from someone lying in the street, who does not feel it. */
+  | { type: "pickPocket"; cold?: boolean }
   | { type: "caught" }
   /** Denarii into the strongbox at home, or, below zero, out of it. */
   | { type: "strongbox"; amount: number }
@@ -872,7 +873,7 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
       if (life.today.stolen >= DAILY)
         return fail("Everyone is holding on to their purse today");
       const [a, b] = ctx.luck ?? [1, 0];
-      if (a < NOTICED)
+      if (!action.cold && a < NOTICED)
         return {
           ok: true,
           life: { ...life, heat: hotter(life.heat, HEAT.noticed) },

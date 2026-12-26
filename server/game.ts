@@ -144,7 +144,16 @@ const MAX_RIDE = 15;
 const MAX_AIR = AIR_SPEED * 1.3;
 const SLACK = 4;
 /** After the server moves a player, how long their old position is ignored. */
-const BRAWLS: Brawl[] = ["hit", "kill", "hurt", "watch", "guard", "fell"];
+const BRAWLS: Brawl[] = [
+  "hit",
+  "kill",
+  "hurt",
+  "watch",
+  "guard",
+  "fell",
+  "ram",
+  "ramkill",
+];
 const GRACE_MS = 4000;
 /** Hunger and rest are sent this often, seconds. */
 const NEEDS_EVERY = 5;
@@ -821,14 +830,28 @@ export function startGame(
       else perish(p, watch ? "The city watch" : "A passer-by");
       return null;
     }
-    if (p.pos.flags & FLAG.riding) return "Get down from your horse first";
+    if (what === "ram" || what === "ramkill") {
+      // Whoever has a horse has just been on it; there is no purse in it.
+      if (!p.life.horse) return "";
+      p.crimeAt = t;
+      setLife(p, {
+        ...p.life,
+        ...(what === "ramkill"
+          ? slain(p.life)
+          : { heat: hotter(p.life.heat, HEAT.struck) }),
+      });
+      return null;
+    }
+    // From the saddle is well enough; not from a boat or a balloon.
+    if (p.pos.flags & FLAG.riding && p.pos.flags & FLAG.sitting) return "";
     if (p.life.carrying || p.life.basket) return "Your hands are full";
     if (floorHint(p.pos.x, p.pos.z) !== undefined) return "Not in here";
     if (swims(p.pos.y)) return "Not in the water";
     if (t - p.struckAt < BLOW_GAP_S * 850) return "";
-    // No one falls to the first blow.
+    // No one falls to the first blow, unless a horse was there before it.
     if (
       what === "kill" &&
+      !p.life.horse &&
       p.beat + 1 < Math.ceil(HEALTH / (blowOf(p.life.kit) * STREET_BLOW))
     )
       return "";
@@ -1645,7 +1668,9 @@ export function startGame(
       if (crime) {
         if (p.watching || floorHint(p.pos.x, p.pos.z) !== undefined)
           return reply({ ok: false, reason: "Too many eyes here" });
-        if (t - p.crimeAt < REST_S * 1000)
+        // Whoever has just been knocked down can be robbed at once.
+        const cold = action.type === "pickPocket" && action.cold === true;
+        if (t - p.crimeAt < (cold ? 1 : REST_S) * 1000)
           return reply({ ok: false, reason: "Not so soon: lie low a moment" });
       }
       if (action.type === "bandage" && p.health >= HEALTH)

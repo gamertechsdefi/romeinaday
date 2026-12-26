@@ -66,7 +66,16 @@ export type Move = {
 
 /** A blow at a passer-by, the one that kills, or one of theirs landing; one of
  * the watch's landing, a blow at a watchman, or the one that fells him. */
-export type Brawl = "hit" | "kill" | "hurt" | "watch" | "guard" | "fell";
+export type Brawl =
+  | "hit"
+  | "kill"
+  | "hurt"
+  | "watch"
+  | "guard"
+  | "fell"
+  /** Ridden down by their horse, and killed by it. */
+  | "ram"
+  | "ramkill";
 
 /** Something to play at: what the browser asks for… */
 export type Ask =

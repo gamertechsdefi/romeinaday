@@ -250,6 +250,13 @@ export default function Walker() {
   const sendClock = useRef(0);
   const lastSent = useRef({ x: 0, y: 0, z: 0, yaw: 0, speed: 0, flags: 0 });
   const airborne = useRef(0);
+  /** The camera shaken by a knock or a hard landing, 1..0; not for whoever
+   * has asked for less motion. */
+  const jolt = useRef(0);
+  const calm = useRef(false);
+  useEffect(() => {
+    calm.current = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }, []);
   const shownY = useRef(0);
 
   const pressed = useRef(new Set<string>());
@@ -311,6 +318,7 @@ export default function Walker() {
             TOUCH,
             places: lifePlaces,
             agents: allAgents,
+            groundAt,
           },
         });
       }
@@ -963,6 +971,10 @@ export default function Walker() {
           m.vz,
           dt,
         );
+        // Over someone, and it breaks its stride; or up against a cart.
+        if (by.down) HORSE.speed *= 0.8;
+        if (by.hit > 3)
+          jolt.current = Math.max(jolt.current, Math.min(1, by.hit / 10));
         walk.move({ vx: by.vx, vz: by.vz, jump: jump.current }, dt);
         if (s.swimming) getDown();
         // Held up by a wall it brushes: it does not gallop on the spot.
@@ -1010,6 +1022,18 @@ export default function Walker() {
           dt,
         );
         if (s.swimming && !wet && fell < -2.5) splash(s.x, s.z);
+        // Bumping into someone takes the pace off; so does landing hard.
+        if (by.hit > 0) {
+          const k = by.hit > 3 ? 0.35 : 0.6;
+          m.vx *= k;
+          m.vz *= k;
+          if (by.hit > 3) jolt.current = Math.max(jolt.current, 0.45);
+        }
+        if (s.grounded && !s.swimming && fell < -6.5) {
+          m.vx *= 0.2;
+          m.vz *= 0.2;
+          jolt.current = Math.min(1, -fell / 14);
+        }
 
         // Face the other man; or the water; or the way we're going.
         if (DUEL.fight && DUEL.ring) {
@@ -1478,6 +1502,11 @@ export default function Walker() {
     ey = Math.max(ey, groundAt(ex, ez) + 0.3, hy - 0.7 - 20 * (1 - away));
     // Never under the river, which has no inside.
     if (groundAt(ex, ez) < 0) ey = Math.max(ey, 0.3);
+    if (jolt.current > 0) {
+      jolt.current = Math.max(0, jolt.current - dt * 2.6);
+      if (!calm.current)
+        ey += Math.sin(jolt.current * 21) * 0.09 * jolt.current;
+    }
     if (!Number.isFinite(ex + ey + ez)) {
       ex = hx;
       ey = hy + 2;
