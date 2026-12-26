@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { lazy, Suspense, useState } from "react";
 import { RING } from "../arena/ring";
+import StreetBoards from "../artifact/StreetBoards";
 import Balloons from "../balloon/Balloons";
 import { BATHS } from "../baths/plan";
 import { landings } from "../boat/place";
@@ -70,6 +71,7 @@ export default function Scenes({ walk }: { walk: Walk }) {
   return (
     <>
       <Stalls walk={walk} />
+      <StreetBoards walk={walk} />
       <Balloons walk={walk} />
       <Suspense fallback={null}>{near.street && <Street />}</Suspense>
       <Suspense fallback={null}>{near.home && <Home walk={walk} />}</Suspense>

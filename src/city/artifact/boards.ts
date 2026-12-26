@@ -8,7 +8,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  type Object3D,
   PlaneGeometry,
   SRGBColorSpace,
   type Texture,
@@ -84,7 +83,7 @@ export const adMark = () =>
 /** One placement as drawn: its picture, and what shows only on a paid one. */
 export type Board = {
   mat: MeshBasicMaterial;
-  mark: Object3D;
+  mark: { visible: boolean };
   /** With nothing booked: these, taking turns. The first is on from the start. */
   blanks: (() => Texture)[];
 };

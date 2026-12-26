@@ -25,8 +25,8 @@
  *
  * Images must be served from this site (public/ads/) or with CORS allowed,
  * to be drawn in WebGL. Slot ids and sizes are in plan.ts (AD_SLOTS), in
- * homes/plan.ts (BANNERS), arena/wall.ts (WALL_SLOT) and circus/track.ts
- * (TRACK_SLOT).
+ * homes/plan.ts (BANNERS), arena/wall.ts (WALL_SLOT), circus/track.ts
+ * (TRACK_SLOT) and hoardings.ts (HOARDINGS).
  */
 
 export type Creative = {

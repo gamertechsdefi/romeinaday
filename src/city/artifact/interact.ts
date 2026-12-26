@@ -12,6 +12,7 @@ import { requestWarp } from "../walk/warp";
 import { guide } from "../xeus/guide";
 import { HOST } from "../xeus/state";
 import { ads, onAir } from "./ads";
+import { HOARDING_SIZE, hoardingAt } from "./hoardings";
 import {
   AD_SIZES,
   AD_SLOTS,
@@ -60,13 +61,15 @@ function placementDo(id: string, of: AdSize): MuseumDo | null {
   };
 }
 
-/** The same before the banners on New Street, and in the arenas. */
+/** The same before the banners on New Street, in the arenas and about the city. */
 export function bannerAt(x: number, z: number): MuseumDo | null {
   const arena = onWall(x, z) ? WALL_SLOT : onBarrier(x, z) ? TRACK_SLOT : null;
-  if (arena) {
+  const street = hoardingAt(x, z);
+  const board = arena ?? (street && { id: street.slot, size: HOARDING_SIZE });
+  if (board) {
     // An empty one there says nothing: it is a poster, not a frame.
-    const wall = placementDo(arena.id, arena.size);
-    return wall?.run ? wall : null;
+    const what = placementDo(board.id, board.size);
+    return what?.run ? what : null;
   }
   const p = toStreet(x, z);
   const out = BANNER_Z - p.z;
