@@ -15,6 +15,7 @@ import Stands from "./Stands";
 import { colosseumSeats } from "./seating";
 import { focusAt, nowOn, poseAt, umpireAt } from "./show";
 import { FIGHT, showTime } from "./state";
+import WallBoards from "./WallBoards";
 
 /**
  * The fights in the Colosseum, played on this device alone: the pair on the
@@ -98,6 +99,7 @@ export default function Arena() {
     >
       <primitive object={made.root} />
       <Stands venue="colosseum" seats={colosseumSeats} />
+      <WallBoards />
     </group>
   );
 }

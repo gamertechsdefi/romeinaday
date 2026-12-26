@@ -90,6 +90,19 @@ const _q = new Quaternion();
 const _p = new Vector3();
 const _s = new Vector3();
 
+/**
+ * Cut shapes leave slivers of no width, whose normals are 0: lit, a pixel of
+ * one is no number, and the bloom spreads it over the whole screen, black.
+ * They face up instead.
+ */
+function faceSomewhere(g: BufferGeometry) {
+  const n = g.attributes.normal;
+  if (!n) return;
+  for (let i = 0; i < n.count; i++)
+    if (Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) < 1e-5)
+      n.setXYZ(i, 0, 1, 0);
+}
+
 export class Builder {
   private parts = new Map<MaterialKey, BufferGeometry[]>();
   private frames: Matrix4[] = [new Matrix4()];
@@ -223,6 +236,7 @@ export class Builder {
       const merged = mergeGeometries(list, false);
       for (const g of list) g.dispose();
       if (!merged) continue;
+      faceSomewhere(merged);
       merged.computeBoundingSphere();
       const mesh = new Mesh(merged, MATERIALS[mat]);
       mesh.castShadow = true;

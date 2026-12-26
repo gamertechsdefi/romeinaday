@@ -1,18 +1,20 @@
 /**
- * What the ad placements are drawn with, in the museum and on New Street:
+ * What the ad placements are drawn with, wherever they hang in the city:
  * boards, the placeholder of an unbooked one, and the booked pictures.
  */
 import {
   CanvasTexture,
-  LinearFilter,
-  type MeshBasicMaterial,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
+  type Object3D,
   PlaneGeometry,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
 } from "three";
-import { loadAds } from "./ads";
+import { loadAds, onAir, turnOf } from "./ads";
 import { AD_SIZES, type AdSize } from "./plan";
 
 export const PLANE = new PlaneGeometry(1, 1);
@@ -33,7 +35,8 @@ export function canvasTexture(
   if (g) draw(g);
   const t = new CanvasTexture(canvas);
   t.colorSpace = SRGBColorSpace;
-  t.minFilter = LinearFilter;
+  // Many are seen from far off: or their letters would glitter.
+  t.minFilter = LinearMipmapLinearFilter;
   t.anisotropy = 4;
   return t;
 }
@@ -67,30 +70,126 @@ export function placeholder(id: string, of: AdSize) {
   });
 }
 
-/** The booked creatives in place of the placeholders, as their images load.
- * Returns how to stop waiting for them. */
-export function hangAds(
-  boards: Map<string, MeshBasicMaterial>,
-  textures: Texture[],
-) {
-  let cancelled = false;
-  const loader = new TextureLoader();
-  loadAds().then((book) => {
-    if (cancelled) return;
-    for (const [id, c] of Object.entries(book.slots)) {
-      const mat = boards.get(id);
-      if (!mat) continue;
-      loader.load(c.image, (tex) => {
-        if (cancelled) return tex.dispose();
-        tex.colorSpace = SRGBColorSpace;
-        tex.anisotropy = 4;
-        textures.push(tex);
-        mat.map = tex;
-        mat.needsUpdate = true;
-      });
-    }
+/** The small "Ad" a booked picture carries in its corner. */
+export const adMark = () =>
+  canvasTexture(128, 64, (g) => {
+    g.fillStyle = "#2a221b";
+    g.fillRect(0, 0, 128, 64);
+    g.textAlign = "center";
+    g.fillStyle = "#f4ead6";
+    g.font = "600 44px Georgia, serif";
+    g.fillText("Ad", 64, 48);
   });
-  return () => {
-    cancelled = true;
+
+/** One placement as drawn: its picture, and what shows only on a paid one. */
+export type Board = {
+  mat: MeshBasicMaterial;
+  mark: Object3D;
+  /** With nothing booked: these, taking turns. The first is on from the start. */
+  blanks: (() => Texture)[];
+};
+
+/** A flat board's mark, in the top right corner of a picture `w` by `h`. */
+export function markOn(picture: Mesh, w: number, h: number, tex: Texture) {
+  const high = Math.min(w, h) * 0.055;
+  const mark = new Mesh(PLANE, new MeshBasicMaterial({ map: tex }));
+  mark.scale.set((high * 2) / w, high / h, 1);
+  mark.position.set(0.5 - (high * 1.4) / w, 0.5 - (high * 0.9) / h, 0.02);
+  mark.visible = false;
+  picture.add(mark);
+  return mark;
+}
+
+/** Seconds a picture takes to darken before the next, and to come up again. */
+const FADE = 0.7;
+/** The next in turn is fetched this long before it is wanted, ms. */
+const SOON = 5000;
+
+/**
+ * Keeps the boards showing what is booked: whose turn it is, or the blanks.
+ * Call `tick` every frame, only while the boards are near: nothing is
+ * fetched until then.
+ */
+export function hangAds(boards: Map<string, Board>) {
+  const loader = new TextureLoader();
+  /** By picture: null while it is on its way, or if it would not come. */
+  const pictures = new Map<string, Texture | null>();
+  const drawn = new Map<() => Texture, Texture>();
+  const shown = new Map<string, { key: unknown; light: number }>();
+  let ready = false;
+  let asked = false;
+  let gone = false;
+
+  const fetched = (url: string) => {
+    if (!pictures.has(url)) {
+      pictures.set(url, null);
+      loader.load(
+        url,
+        (tex) => {
+          if (gone) return tex.dispose();
+          tex.colorSpace = SRGBColorSpace;
+          tex.anisotropy = 4;
+          pictures.set(url, tex);
+        },
+        undefined,
+        () => console.warn(`ad picture would not load: ${url}`),
+      );
+    }
+    return pictures.get(url) ?? null;
+  };
+  const blank = (make: () => Texture) => {
+    const had = drawn.get(make);
+    if (had) return had;
+    const tex = make();
+    drawn.set(make, tex);
+    return tex;
+  };
+  for (const [id, b] of boards) {
+    b.mat.map = blank(b.blanks[0]);
+    // It may have been drawn once with no picture at all.
+    b.mat.needsUpdate = true;
+    shown.set(id, { key: b.blanks[0], light: 1 });
+  }
+
+  return {
+    tick(dt: number) {
+      if (!asked) {
+        asked = true;
+        loadAds().then(() => {
+          ready = true;
+        });
+      }
+      if (!ready) return;
+      const now = Date.now();
+      for (const [id, b] of boards) {
+        const is = shown.get(id);
+        if (!is) continue;
+        const next = onAir(id, now + SOON);
+        if (next) fetched(next.image);
+        const ad = onAir(id, now);
+        const paid = ad && fetched(ad.image);
+        const make = b.blanks[turnOf(b.blanks.length, now)];
+        // While a picture is on its way, what hung there stays.
+        const wait = ad && !paid && b.mark.visible;
+        const key = wait ? is.key : paid ? ad.image : make;
+        const step = dt / FADE;
+        if (key === is.key) is.light = Math.min(1, is.light + step);
+        else {
+          is.light -= step;
+          if (is.light <= 0) {
+            is.light = 0;
+            is.key = key;
+            b.mat.map = paid || blank(make);
+            b.mark.visible = !!paid;
+          }
+        }
+        b.mat.color.setScalar(0.12 + 0.88 * is.light);
+      }
+    },
+    dispose() {
+      gone = true;
+      for (const t of pictures.values()) t?.dispose();
+      for (const t of drawn.values()) t.dispose();
+    },
   };
 }

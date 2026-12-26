@@ -11,9 +11,12 @@ import {
   type Texture,
 } from "three";
 import {
+  adMark,
+  type Board,
   canvasTexture,
   FRAME,
   hangAds,
+  markOn,
   PLANE,
   placeholder,
 } from "../artifact/boards";
@@ -59,20 +62,24 @@ function build() {
   const root = new Group();
   root.name = "vicus-furnishings";
   const textures: Texture[] = [];
-  const boards = new Map<string, MeshBasicMaterial>();
+  const boards = new Map<string, Board>();
+  const mark = adMark();
+  textures.push(mark);
   for (const b of BANNERS) {
     const y = STREET + BANNER_Y + b.h / 2;
     const frame = new Mesh(PLANE, FRAME);
     frame.scale.set(b.w + 0.4, b.h + 0.4, 1);
     hang(frame, b.x, y, BANNER_Z + 0.1, 0, -1);
-    const tex = placeholder(b.id, b.size);
-    textures.push(tex);
     // Unlit, like the museum's: readable whichever way the sun stands.
-    const mat = new MeshBasicMaterial({ map: tex, toneMapped: false });
+    const mat = new MeshBasicMaterial({ toneMapped: false });
     const picture = new Mesh(PLANE, mat);
     picture.scale.set(b.w, b.h, 1);
     hang(picture, b.x, y, BANNER_Z + 0.06, 0, -1);
-    boards.set(b.id, mat);
+    boards.set(b.id, {
+      mat,
+      mark: markOn(picture, b.w, b.h, mark),
+      blanks: [() => placeholder(b.id, b.size)],
+    });
     root.add(frame, picture);
   }
 
@@ -199,11 +206,14 @@ function Congregation() {
 export default function Street() {
   const made = useMemo(build, []);
   const [people, setPeople] = useState(false);
+  const ads = useRef<ReturnType<typeof hangAds> | null>(null);
 
   useEffect(() => {
-    const stop = hangAds(made.boards, made.textures);
+    const hung = hangAds(made.boards);
+    ads.current = hung;
     return () => {
-      stop();
+      ads.current = null;
+      hung.dispose();
       for (const t of made.textures) t.dispose();
       made.root.traverse((o) => {
         const m = o as Mesh;
@@ -213,7 +223,8 @@ export default function Street() {
     };
   }, [made]);
 
-  useFrame(() => {
+  useFrame((_, dt) => {
+    ads.current?.tick(dt);
     const far = Math.hypot(PLAYER.x - VICUS.x, PLAYER.z - VICUS.z);
     const on = far < (people ? PEOPLE + 15 : PEOPLE) && PLAYER.y < 60;
     if (on !== people) setPeople(on);

@@ -3,13 +3,15 @@
  * server's travel in a life, or straight there when only walking); at a
  * placement, open the advertiser's link, or the link to book an empty one.
  */
+import { onWall, WALL_SLOT } from "../arena/wall";
+import { onBarrier, TRACK_SLOT } from "../circus/track";
 import { BANNER_Z, BANNERS, toLocal as toStreet } from "../homes/plan";
 import { getLife, lifeActions } from "../life/store";
 import { cityStop } from "../life/travel";
 import { requestWarp } from "../walk/warp";
 import { guide } from "../xeus/guide";
 import { HOST } from "../xeus/state";
-import { ads } from "./ads";
+import { ads, onAir } from "./ads";
 import {
   AD_SIZES,
   AD_SLOTS,
@@ -39,8 +41,7 @@ function open(href: string) {
 
 /** At a placement, wherever it hangs: its advertiser's link, if any. */
 function placementDo(id: string, of: AdSize): MuseumDo | null {
-  const book = ads();
-  const c = book.slots[id];
+  const c = onAir(id);
   if (c?.href) {
     const href = c.href;
     return {
@@ -49,7 +50,7 @@ function placementDo(id: string, of: AdSize): MuseumDo | null {
     };
   }
   if (c) return null;
-  const contact = book.contact;
+  const contact = ads().contact;
   const { label } = AD_SIZES[of];
   return {
     hint: contact
@@ -59,8 +60,14 @@ function placementDo(id: string, of: AdSize): MuseumDo | null {
   };
 }
 
-/** The same before the banners on New Street. */
+/** The same before the banners on New Street, and in the arenas. */
 export function bannerAt(x: number, z: number): MuseumDo | null {
+  const arena = onWall(x, z) ? WALL_SLOT : onBarrier(x, z) ? TRACK_SLOT : null;
+  if (arena) {
+    // An empty one there says nothing: it is a poster, not a frame.
+    const wall = placementDo(arena.id, arena.size);
+    return wall?.run ? wall : null;
+  }
   const p = toStreet(x, z);
   const out = BANNER_Z - p.z;
   if (out < 0.3 || out > 6.5) return null;

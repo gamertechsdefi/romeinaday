@@ -22,7 +22,7 @@ The city is lived in. About 25,000 people fill the streets, the Forum, the bath 
 
 **The balloon** stands beside the museum (it is no more of AD 320 than the mosque). **E** climbs in, Space rises, Shift comes down, W A S D steer, dragging looks around and scrolling zooms, in as far as the basket. On dry ground **E** steps out, and **R** flies it back to the museum. On a phone, Up and Down buttons take the place of Jump and Run. Players in the same city see each other's balloons; no one wanted by the watch may board.
 
-The museum's walls, and New Street, carry advertising placements in three shapes: a 16:9 screen facing the door (12.8 × 7.2 m, for a 1920 × 1080 image), three 9:16 boards and five 1:1 ones in the museum, and one 16:9 screen between two 1:1 boards in the street. What hangs there is read at runtime from `public/ads/ads.json`, so it changes without a rebuild:
+The museum's walls, New Street, the Colosseum and the Circus carry advertising placements in four shapes: a 16:9 screen facing the door (12.8 × 7.2 m, for a 1920 × 1080 image), three 9:16 boards and five 1:1 ones in the museum, one 16:9 screen between two 1:1 boards in the street, and eight 8:1 panels round the arena wall (24 × 3 m, for a 2048 × 256 image), which all show the same picture. The Circus has the same shape along both faces of its central barrier (36 panels of 16 × 2 m) and under the results board across from the finish, again all one picture. What hangs there is read at runtime from `public/ads/ads.json`, so it changes without a rebuild:
 
 ```json
 {
@@ -32,13 +32,19 @@ The museum's walls, and New Street, carry advertising placements in three shapes
       "image": "/ads/hall-screen.jpg",
       "href": "https://example.com",
       "sponsor": "Example",
-      "alt": "What the picture shows"
-    }
+      "alt": "What the picture shows",
+      "from": "2027-01-01",
+      "until": "2027-01-31"
+    },
+    "colosseum-wall": [
+      { "image": "/ads/one.webp", "sponsor": "One" },
+      { "image": "/ads/two.webp", "sponsor": "Two" }
+    ]
   }
 }
 ```
 
-Slot ids: `hall-screen` (16:9); `west-1`, `west-3`, `east-2` (9:16); `west-2`, `east-1`, `east-3`, `door-west`, `door-east` (1:1); in the street `street-screen` (16:9), `street-left`, `street-right` (1:1). Images go in `public/ads/` (or anywhere serving them with CORS allowed). In front of a booked placement **E** opens its link in a new tab; an empty one shows its size and pixel dimensions, and **E** opens `contact`, if set, to book it.
+Slot ids: `hall-screen` (16:9); `west-1`, `west-3`, `east-2` (9:16); `west-2`, `east-1`, `east-3`, `door-west`, `door-east` (1:1); in the street `street-screen` (16:9), `street-left`, `street-right` (1:1); `colosseum-wall` and `circus-track` (8:1). `from` and `until`, if given, are the first and last day a picture hangs (UTC). A slot can hold a list of up to four, which take turns of 30 seconds by the clock, the same for everyone. Pictures are fetched only near their boards, and carry a small **Ad** mark; with nothing booked, the arenas show posters for the city's own sights. Images go in `public/ads/` (or anywhere serving them with CORS allowed). In front of a booked placement **E** opens its link in a new tab; an empty one shows its size and pixel dimensions, and **E** opens `contact`, if set, to book it.
 
 Controls in the sky: drag to rotate, right-drag (or two fingers) to pan, scroll or pinch to zoom. Click a monument to fly to it and read its story, or press **Begin the tour** to visit all 19 in turn (← → to step, Esc to close). The slider at the bottom right sets the time of day, shown in Roman hours; ▶ lets the day pass from dawn to dusk, when lamps come on in the windows.
 
@@ -93,7 +99,7 @@ Next.js (App Router) with React Three Fiber and drei. All 3D code lives in `src/
   - `baths/`: the **baths** of Caracalla and Diocletian, E by their walls: a cold, a warm and a hot room, each with a pool that rests and mends. A while in all three makes one fresh, once a day.
   - `fish/`: **fishing** from the Emporium quay and the boat landings. Pull when the float goes under; the fishmonger on the quay buys the catch, or fries one.
   - `boat/`: a **skiff** from three landings, 2 denarii for the day (lent to a visitor), sculled with W A S D. Other players see it.
-- `circus/`: chariot races in the Circus Maximus, built the same way: four teams of four, three laps, a new race every four minutes. `race.ts` works out the whole race from its number and the world's clock (lanes, leads, now and then a broken wheel, whose driver always walks away); `horses.ts` builds and moves the horses in code, so there is no model to download; `Races.tsx` draws the teams, dust and stands; `commentary.ts` is what the commentator says. The stepped seats come from `landmarks/circusPlan.ts`. There is no way in on foot: by the arcade, **E** takes you to a seat, **R** there follows the race from close by, and once standing **R** goes back outside.
+- `circus/`: chariot races in the Circus Maximus, built the same way: four teams of four, three laps, a new race every four minutes. `race.ts` works out the whole race from its number and the world's clock (lanes, leads, now and then a broken wheel, whose driver always walks away); `horses.ts` builds and moves the horses in code, so there is no model to download; `Races.tsx` draws the teams, dust and stands; `track.ts` and `TrackBoards.tsx` are the boards along the barrier and the results board, whose standings (lap, order, gaps, the player's own race too) `results.ts` works out; `commentary.ts` is what the commentator says. The stepped seats come from `landmarks/circusPlan.ts`. There is no way in on foot: by the arcade, **E** takes you to a seat, **R** there follows the race from close by, and once standing **R** goes back outside.
 - `net/`: talking to the game server. `protocol.ts` is every message, both ways (shared with the server); `socket.ts` the connection and the guest account's token; `wire.ts` packs positions into a few bytes each; `presence.ts` the other players: the ten nearest, drawn a little in the past and blended between updates by `walk/Others.tsx`, and everyone else as dots for the maps.
 - `ui/`: the front page (`Landing.tsx`: over the museum on arrival, the menu in the sky, with the monument list), compass, place labels, info panel, tour controls, hover tooltip and time of day, as ordinary DOM on top of the canvas.
 

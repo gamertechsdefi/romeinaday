@@ -35,7 +35,7 @@ export const START = -90;
 export const FINISH = LAPS * LAP + FINISH_X - WEST;
 
 /** Full gallop, metres per second, and how soon it is reached. */
-const PACE = 14.5;
+export const PACE = 14.5;
 const PULL = 3;
 /** Seconds from the gates to the finish, for a team level with the pace. */
 const RUN = (FINISH - START) / PACE + PULL;
@@ -302,10 +302,13 @@ export function standing(race: Race, t: number) {
   );
 }
 
-/** The lap the leader is on, 1 to LAPS. */
+/** The lap a team is on, 1 to LAPS, by the metres run. */
+export const lapOf = (s: number) =>
+  Math.min(LAPS, Math.max(1, Math.floor(s / LAP) + 1));
+
+/** The lap the leader is on. */
 export function lapAt(race: Race, t: number) {
-  const s = runAt(race, standing(race, t)[0], t);
-  return Math.min(LAPS, Math.max(1, Math.floor(s / LAP) + 1));
+  return lapOf(runAt(race, standing(race, t)[0], t));
 }
 
 /** What to look at from close by: the leaders; after, the winner. */

@@ -18,6 +18,7 @@ import { jetties } from "../boat/place";
 import { CAR, raceOn } from "../circus/car";
 import { drive, driveAt } from "../circus/drive";
 import { CIRCUS_AT, circusToWorld } from "../circus/place";
+import { trackBlocks } from "../circus/track";
 import Buildings from "../crime/Buildings";
 import { HEAT } from "../crime/rules";
 import {
@@ -287,6 +288,7 @@ export default function Walker() {
         PLAYER.placed ? (PLAYER.standFrom ?? undefined) : undefined,
       );
       for (const j of jetties()) made.block(j.at, j.size);
+      for (const b of trackBlocks()) made.block(b.at, b.size);
       PLAYER.standFrom = null;
       if (!PLAYER.placed) {
         // Facing down the Sacred Way, towards the Forum.

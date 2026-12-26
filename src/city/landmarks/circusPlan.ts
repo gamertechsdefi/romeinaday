@@ -14,6 +14,13 @@ export const CURVE_X = TRACK.length / 2 - HALF;
 /** The track's surface. */
 export const TRACK_Y = 0.35;
 
+/** The central barrier: its middle along the track, and its size. */
+export const SPINA = {
+  x: (GATES_X + CURVE_X) / 2 + 10,
+  length: TRACK.length * 0.6,
+  width: 8,
+};
+
 /** Ranks of stone benches, climbing outwards from (o0, y0) to (o1, y1). */
 const BANKS = [
   { o0: 1.5, y0: 4.2, o1: 12, y1: 11.7, steps: 18 },

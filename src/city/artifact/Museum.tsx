@@ -1,10 +1,19 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Group, Mesh, MeshBasicMaterial, type Texture } from "three";
 import { PLAYER } from "../walk/player";
-import { canvasTexture, FRAME, hangAds, PLANE, placeholder } from "./boards";
+import {
+  adMark,
+  type Board,
+  canvasTexture,
+  FRAME,
+  hangAds,
+  markOn,
+  PLANE,
+  placeholder,
+} from "./boards";
 import {
   AD_SIZES,
   AD_SLOTS,
@@ -47,21 +56,25 @@ export default function Museum() {
     const root = new Group();
     root.name = "artifact-furnishings";
     const textures: Texture[] = [];
-    const boards = new Map<string, MeshBasicMaterial>();
+    const boards = new Map<string, Board>();
+    const mark = adMark();
+    textures.push(mark);
 
     for (const s of AD_SLOTS) {
       const size = AD_SIZES[s.size];
       const frame = new Mesh(PLANE, FRAME);
       frame.scale.set(size.w + 0.5, size.h + 0.5, 1);
       hang(frame, s.x, s.y, s.z, s.nx, s.nz, 0.04);
-      const tex = placeholder(s.id, s.size);
-      textures.push(tex);
       // Unlit, like a lit screen: readable in the hall's shade.
-      const mat = new MeshBasicMaterial({ map: tex, toneMapped: false });
+      const mat = new MeshBasicMaterial({ toneMapped: false });
       const picture = new Mesh(PLANE, mat);
       picture.scale.set(size.w, size.h, 1);
       hang(picture, s.x, s.y, s.z, s.nx, s.nz, 0.07);
-      boards.set(s.id, mat);
+      boards.set(s.id, {
+        mat,
+        mark: markOn(picture, size.w, size.h, mark),
+        blanks: [() => placeholder(s.id, s.size)],
+      });
       root.add(frame, picture);
     }
 
@@ -103,12 +116,14 @@ export default function Museum() {
 
     return { root, textures, boards };
   }, []);
+  const ads = useRef<ReturnType<typeof hangAds> | null>(null);
 
-  // Booked creatives replace the placeholders as their images load.
   useEffect(() => {
-    const stop = hangAds(made.boards, made.textures);
+    const hung = hangAds(made.boards);
+    ads.current = hung;
     return () => {
-      stop();
+      ads.current = null;
+      hung.dispose();
       for (const t of made.textures) t.dispose();
       made.root.traverse((o) => {
         const m = o as Mesh;
@@ -118,9 +133,10 @@ export default function Museum() {
     };
   }, [made]);
 
-  useFrame(() => {
+  useFrame((_, dt) => {
     const at = toWorld(0, 0);
     made.root.visible = Math.hypot(PLAYER.x - at.x, PLAYER.z - at.z) < SHOW;
+    if (made.root.visible) ads.current?.tick(dt);
   });
 
   return <primitive object={made.root} />;

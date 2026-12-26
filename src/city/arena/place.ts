@@ -29,6 +29,12 @@ export function toWorld(x: number, z: number): [number, number] {
   return [HERE.x + x * cos - z * sin, HERE.z + x * sin + z * cos];
 }
 
+export function toLocal(x: number, z: number): [number, number] {
+  const dx = x - HERE.x;
+  const dz = z - HERE.z;
+  return [dx * cos + dz * sin, -dx * sin + dz * cos];
+}
+
 /** How far it is from the middle of the arena. */
 export function fromArena(x: number, z: number) {
   return Math.hypot(x - HERE.x, z - HERE.z);

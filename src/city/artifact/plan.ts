@@ -32,7 +32,7 @@ export const COLUMN = 9;
 /** The skylight down the middle of the roof: half its width. */
 export const SKYLIGHT_HALF = 4;
 
-export type AdSize = "16x9" | "9x16" | "1x1";
+export type AdSize = "16x9" | "9x16" | "1x1" | "8x1";
 
 /** Each size's frame on the wall, metres (and the image it wants, pixels). */
 export const AD_SIZES: Record<
@@ -42,6 +42,10 @@ export const AD_SIZES: Record<
   "16x9": { w: 12.8, h: 7.2, px: [1920, 1080], label: "16:9" },
   "9x16": { w: 2.7, h: 4.8, px: [1080, 1920], label: "9:16" },
   "1x1": { w: 3.6, h: 3.6, px: [1080, 1080], label: "1:1" },
+  // Round the sand of the Colosseum (arena/wall.ts): large, to be read from
+  // the seats across it. Along the barrier of the Circus they are 16 by 2
+  // (circus/track.ts).
+  "8x1": { w: 24, h: 3, px: [2048, 256], label: "8:1" },
 };
 
 /**

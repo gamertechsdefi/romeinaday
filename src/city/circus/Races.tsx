@@ -50,6 +50,8 @@ import { driveAt } from "./drive";
 import { makeHorses } from "./horses";
 import { CIRCUS_AT, circusToWorld, FINISH_X, inCircus } from "./place";
 import { OFF, raceFocus, runAt, TEAMS, teamAt } from "./race";
+import TrackBoards from "./TrackBoards";
+import { behindBoard } from "./track";
 
 /**
  * The chariot races, run on this device alone: teams, drivers and dust where
@@ -90,7 +92,7 @@ function circusSeats() {
         z = o * Math.cos(a);
         yaw = Math.atan2(-Math.sin(a), -Math.cos(a));
       }
-      if (taken(CIRCUS_BOX, x, z)) continue;
+      if (taken(CIRCUS_BOX, x, z) || behindBoard(x, row.y, z)) continue;
       const far = Math.abs(x - FINISH_X);
       const full = far < 55 ? 0.55 : far < 120 ? 0.32 : 0.12;
       if (roll() > full) continue;
@@ -457,6 +459,7 @@ export default function Races() {
       rotation-y={-CIRCUS_AT.rot}
     >
       <primitive object={made.root} />
+      <TrackBoards />
       <Stands venue="circus" seats={circusSeats} />
     </group>
   );
