@@ -9,6 +9,8 @@ import { LENGTH } from "../swim/place";
 import { fieldOf, ORDINAL, swum } from "../swim/race";
 import { enterRace, putAway, swimNow, useSwim } from "../swim/state";
 import { STROKE } from "../swim/stroke";
+import { useTouch } from "../walk/input";
+import Line, { LineButton } from "./Line";
 import { card } from "./styles";
 
 /** How long the result stays up. */
@@ -95,7 +97,32 @@ export default function SwimHud() {
     return () => window.clearTimeout(t);
   }, [result]);
 
+  const touch = useTouch();
   if (!ready || wanted || (!wet && !result && !shown)) return null;
+  if (touch) {
+    if (result)
+      return (
+        <Line key="result" rank="play" onDone={putAway}>
+          <span>
+            <strong>
+              {result.place === null
+                ? "Home"
+                : `${ORDINAL[result.place - 1]} of 6`}{" "}
+              · {clock(result.seconds)}
+            </strong>
+            {result.prize > 0 && ` · +${result.prize} d`}
+            {result.best && " · your best"}
+          </span>
+          <LineButton onPress={() => enterRace()}>Again</LineButton>
+        </Line>
+      );
+    return shown ? (
+      <Line key="race" rank="play" fixed>
+        <strong className="shrink-0 tabular-nums">{shown.title}</strong>
+        <span className="tabular-nums">{shown.line}</span>
+      </Line>
+    ) : null;
+  }
   const heading =
     "font-[family-name:var(--display)] text-[0.78rem] tracking-[0.14em] tabular-nums text-[var(--terracotta)]";
   return (

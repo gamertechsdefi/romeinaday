@@ -4,6 +4,8 @@ import { BEATEN_TO, justice, LEAF, RANKS, SAFE } from "../crime/rules";
 import { useCrime } from "../crime/state";
 import { useLife } from "../life/store";
 import { useCity } from "../state/store";
+import { useTouch } from "../walk/input";
+import Line, { LineBar } from "./Line";
 import { card } from "./styles";
 
 const POINTS = Array.from({ length: 10 }, (_, i) => {
@@ -13,11 +15,19 @@ const POINTS = Array.from({ length: 10 }, (_, i) => {
 }).join(" ");
 
 /** One star of five; those on blink while the watch has lost sight of them. */
-function Star({ on, seen }: { on: boolean; seen: boolean }) {
+export function Star({
+  on,
+  seen,
+  className = "size-7",
+}: {
+  on: boolean;
+  seen: boolean;
+  className?: string;
+}) {
   return (
     <svg
       viewBox="0 0 20 20"
-      className={`size-7 ${on ? "drop-shadow-[0_1px_1px_rgba(43,33,24,0.45)]" : ""} ${on && !seen ? "animate-[vital-low_1.1s_ease-in-out_infinite]" : ""}`}
+      className={`${className} ${on ? "drop-shadow-[0_1px_1px_rgba(43,33,24,0.45)]" : ""} ${on && !seen ? "animate-[vital-low_1.1s_ease-in-out_infinite]" : ""}`}
       aria-hidden="true"
     >
       <polygon
@@ -73,6 +83,7 @@ export default function WantedHud() {
   const note = useCrime((s) => s.note);
   const fight = useCrime((s) => s.fight);
   const died = useCrime((s) => s.died);
+  const touch = useTouch();
   if (!ready) return null;
   const law = justice(stars * LEAF);
   const line = hiding
@@ -82,10 +93,83 @@ export default function WantedHud() {
       : seen
         ? "The watch can see you: run!"
         : "Out of sight: stay that way";
+  const lines = touch && !died && (
+    <>
+      {hand && (
+        <Line rank="hand" fixed bad>
+          <strong>{hand} has a hand in your purse: move away!</strong>
+        </Line>
+      )}
+      {beaten > 0 && (
+        <Line rank="dying" fixed bad>
+          <span>
+            <strong>Left for dead: {beaten}</strong>
+            <br />
+            Keep still until you have {SAFE} health
+          </span>
+          <LineBar
+            share={Math.max(
+              0,
+              Math.min(1, (health - BEATEN_TO) / (SAFE - BEATEN_TO)),
+            )}
+            colour="#a9c06a"
+          />
+        </Line>
+      )}
+      {downed && (
+        <Line rank="held" fixed bad>
+          Knocked down: the watch is taking you to the cells
+        </Line>
+      )}
+      {cells > 0 && (
+        <Line rank="held" fixed>
+          In the cells · out in {cells}
+        </Line>
+      )}
+      {task && (
+        <Line key={task.label} rank="task" fixed>
+          <span>{task.label}</span>
+          <LineBar seconds={task.seconds} />
+        </Line>
+      )}
+      {note && (
+        <Line key={note} rank="word" ms={3200}>
+          {note}
+        </Line>
+      )}
+      {fight && (
+        <Line rank="fight" fixed>
+          <span className="max-w-32 truncate">{fight.name}</span>
+          <LineBar share={fight.left / 100} colour="#e0694f" />
+        </Line>
+      )}
+      {/* The stars themselves are under the health bar. Said again whenever
+          it changes, and then out of the way. */}
+      {stars > 0 && !downed && (
+        <Line
+          key={`${stars}${line}`}
+          rank="wanted"
+          ms={5000}
+          bad={seen && !hiding}
+        >
+          <span>
+            <strong>{line}</strong>
+            {law !== "jail" && (
+              <>
+                <br />
+                {LAW[law]}
+              </>
+            )}
+          </span>
+        </Line>
+      )}
+    </>
+  );
   return (
     <>
+      {lines}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-6 z-10 flex flex-col items-center gap-1.5 px-3 sm:pl-[20.5rem] sm:pr-[13rem] short:top-3 ${living ? "short:pl-[27rem]" : "short:pl-[20.5rem]"} short:pr-[8.5rem] ${living ? "max-sm:top-[17rem]" : "max-sm:top-[11.5rem]"} ${map ? "hidden" : ""}`}
+        className={`pointer-events-none absolute inset-x-0 top-6 z-10 flex flex-col items-center gap-1.5 px-3 sm:pl-[20.5rem] sm:pr-[13rem] short:top-3 ${living ? "short:pl-[27rem]" : "short:pl-[20.5rem]"} short:pr-[8.5rem] ${living ? "max-sm:top-[17rem]" : "max-sm:top-[11.5rem]"} ${map || touch ? "hidden" : ""}`}
         aria-live="polite"
       >
         {hand && (
@@ -186,8 +270,8 @@ export default function WantedHud() {
           </p>
         )}
       </div>
-      {task && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-36 flex justify-center px-4 touch:bottom-[15rem] short:touch:bottom-36">
+      {task && !touch && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-36 flex justify-center px-4">
           <div
             className={`${card} w-60 rounded-lg px-3 py-2 text-center text-xs text-[var(--ink)]`}
           >
@@ -204,7 +288,7 @@ export default function WantedHud() {
         </div>
       )}
       {died && (
-        <div className="pointer-events-auto absolute inset-0 z-20 flex items-end justify-center bg-[rgba(20,16,12,0.45)] p-4 pb-[18vh]">
+        <div className="pointer-events-auto fixed inset-0 z-20 flex items-end justify-center bg-[rgba(20,16,12,0.45)] p-4 pb-[18vh]">
           <div
             role="alert"
             className={`${card} w-full max-w-xs rounded-md px-5 py-4 text-center text-sm text-[var(--ink)]`}

@@ -6,9 +6,11 @@ import { LANDMARKS } from "../data/landmarks";
 import { readHash, writeHash } from "../lib/hash";
 import { useLife } from "../life/store";
 import { city, useCity } from "../state/store";
+import { useTouch } from "../walk/input";
 import Bag from "./Bag";
 import GoalPointer from "./GoalPointer";
 import Hints, { KeyHelp } from "./Hints";
+import PhoneHud from "./PhoneHud";
 import { card, chip } from "./styles";
 import { Purse, Vital } from "./Vitals";
 
@@ -71,6 +73,7 @@ export default function WalkHud() {
   const ready = useCity((s) => s.walkReady);
   const landing = useCity((s) => s.landing);
   const living = useLife((s) => s.living);
+  const touch = useTouch();
 
   useEffect(() => {
     if (readHash("walk") !== null) city.walk(true);
@@ -82,7 +85,8 @@ export default function WalkHud() {
   if (!walking || landing) return null;
   return (
     <>
-      {ready && !living && <Quest />}
+      {ready && touch && <PhoneHud />}
+      {ready && !living && !touch && <Quest />}
       {ready && <Hints />}
       {ready && <Bag />}
       {ready ? (

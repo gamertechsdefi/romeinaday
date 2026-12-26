@@ -85,6 +85,8 @@ export type Shown = {
   note: string | null;
   /** Whom the strike button would hit. */
   foe: string | null;
+  /** Someone is fighting them: the watch, or a passer-by who hits back. */
+  hostile: boolean;
   /** The bag, or an armourer's counter, is open. */
   panel: "bag" | "shop" | null;
   /** The one last struck, and what health they have left. */
@@ -109,6 +111,7 @@ const NONE: Shown = {
   hand: null,
   note: null,
   foe: null,
+  hostile: false,
   panel: null,
   fight: null,
   health: 100,

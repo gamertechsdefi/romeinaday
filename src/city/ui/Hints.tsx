@@ -7,8 +7,9 @@ import { usePlay } from "../play/state";
 import { useHorse } from "../ride/horse";
 import { useCity } from "../state/store";
 import { useSwim } from "../swim/state";
-import { INPUT } from "../walk/input";
+import { INPUT, useTouch } from "../walk/input";
 import { useGuide } from "../xeus/guide";
+import Line from "./Line";
 import { card } from "./styles";
 
 /** Whether there is a weapon in hand. */
@@ -123,7 +124,7 @@ export function KeyHelp({ className = "" }: { className?: string }) {
 
 /**
  * One thing to do here. Hints that begin with their key ("E · Take a seat")
- * are buttons, so a tap or a click does what the key does.
+ * are buttons, so a click does what the key does.
  */
 function Hint({ hint }: { hint: string }) {
   const [, key, text] = /^([ER]) · (.*)$/.exec(hint) ?? [null, null, hint];
@@ -145,15 +146,9 @@ function Hint({ hint }: { hint: string }) {
       // Keep the focus off it, or the space bar would press it again.
       onMouseDown={(e) => e.preventDefault()}
       onClick={press}
-      // A second finger makes no clicks, while a thumb is on the pad.
-      onPointerDown={(e) => {
-        if (!e.isPrimary) press();
-      }}
-      className={`${card} ${shape} pointer-events-auto flex items-center gap-2 text-[var(--ink)] transition-transform hover:border-[var(--terracotta)] active:scale-95 touch:min-h-11 touch:border-[var(--terracotta)] touch:bg-[var(--terracotta)] touch:px-5 touch:text-sm touch:text-[var(--card)]`}
+      className={`${card} ${shape} pointer-events-auto flex items-center gap-2 text-[var(--ink)] transition-transform hover:border-[var(--terracotta)] active:scale-95`}
     >
-      <span className="touch:hidden">
-        <Key>{key}</Key>
-      </span>
+      <Key>{key}</Key>
       {text}
     </button>
   );
@@ -163,15 +158,19 @@ function Hint({ hint }: { hint: string }) {
 export default function Hints() {
   const hint = useCity((s) => s.walkHint);
   const alt = useCity((s) => s.walkAlt);
-  // On a phone, above the strike button when that is there.
-  const foe = useCrime((s) => s.foe !== null);
   const talking = useGuide((g) => g.open);
   const dicing = usePlay((s) => s.mode === "table");
+  const touch = useTouch();
   if ((!hint && !alt) || talking || dicing) return null;
+  // What can be done is on the buttons (TouchControls.tsx): only words are left.
+  if (touch)
+    return hint && !/^[ER] · /.test(hint) ? (
+      <Line key={hint} rank="prompt" ms={3500}>
+        {hint}
+      </Line>
+    ) : null;
   return (
-    <div
-      className={`pointer-events-none absolute inset-x-0 bottom-24 flex flex-wrap justify-center gap-2 px-4 ${foe ? "touch:bottom-[20.75rem]" : "touch:bottom-[11.5rem]"} short:touch:inset-x-44 short:touch:bottom-24`}
-    >
+    <div className="pointer-events-none absolute inset-x-0 bottom-24 flex flex-wrap justify-center gap-2 px-4">
       {hint && <Hint hint={hint} />}
       {alt && <Hint hint={alt} />}
     </div>

@@ -19,6 +19,8 @@ import {
 } from "../play/state";
 import { useCity } from "../state/store";
 import { ORDINAL } from "../swim/race";
+import { useTouch } from "../walk/input";
+import Line, { LineBar, LineButton } from "./Line";
 import { card } from "./styles";
 
 const clock = (s: number) =>
@@ -200,6 +202,89 @@ function Fought({ of }: { of: NonNullable<Playing["fought"]> }) {
   );
 }
 
+/** What to do this instant, called out over the game. */
+function Cue({ children }: { children: string }) {
+  const hold = children === "Shield!" || children === "Hold them in";
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-[34%] flex justify-center short:top-[38%] touch:top-[13.25rem] short:touch:top-[4.5rem]">
+      <p
+        className={`rounded-full px-5 py-1.5 font-[family-name:var(--display)] text-lg font-bold tracking-[0.1em] text-[var(--card)] shadow-[0_3px_14px_rgba(43,33,24,0.4)] touch:px-4 touch:py-1 touch:text-base ${hold ? "bg-[#8e2f25]/90" : "bg-[#4f7a3a]/90"}`}
+      >
+        {children}
+      </p>
+    </div>
+  );
+}
+
+/** The same card, as one line on a phone. */
+function PhoneLine({
+  shown,
+  drove,
+  fought,
+}: {
+  shown: Look;
+  drove: Playing["drove"];
+  fought: Playing["fought"];
+}) {
+  if (drove)
+    return (
+      <Line
+        key="drove"
+        rank="play"
+        onDone={() => {
+          leaveDrive();
+          putAway();
+        }}
+      >
+        <span>
+          <strong>
+            {drove.place === null ? "Home" : `${ORDINAL[drove.place - 1]} of 4`}{" "}
+            · {clock(drove.seconds)}
+          </strong>
+          {drove.prize > 0 && ` · +${drove.prize} d`}
+        </span>
+        <LineButton onPress={startDrive}>Again</LineButton>
+      </Line>
+    );
+  if (fought)
+    return (
+      <Line
+        key="fought"
+        rank="play"
+        onDone={() => {
+          leaveFight();
+          putAway();
+        }}
+      >
+        <span>
+          <strong>
+            {fought.won ? "You win" : "Beaten"} {fought.mine} : {fought.his}
+          </strong>
+          {!!fought.prize && ` · +${fought.prize} d`}
+          {fought.ring === "school" &&
+            fought.won &&
+            " · the Colosseum is open to you"}
+        </span>
+        <LineButton onPress={() => startFight(fought.ring)}>Again</LineButton>
+      </Line>
+    );
+  if (!shown) return null;
+  return (
+    <Line key="on" rank="play" fixed>
+      <span className="min-w-0">
+        <strong className="block tabular-nums">{shown.title}</strong>
+        <span className="tabular-nums">{shown.line}</span>
+      </span>
+      {shown.wind !== undefined && (
+        <LineBar
+          share={shown.wind}
+          colour={shown.spent || shown.wind < 0.25 ? "#e0694f" : "#e0a21f"}
+        />
+      )}
+    </Line>
+  );
+}
+
 /** Driving in the Circus, and fighting on the sand: how it goes, and how it
  * went. */
 export default function PlayHud() {
@@ -228,7 +313,15 @@ export default function PlayHud() {
     return () => window.clearTimeout(t);
   }, [past]);
 
+  const touch = useTouch();
   if (!ready || (!shown && !drove && !fought)) return null;
+  if (touch)
+    return (
+      <>
+        <PhoneLine shown={shown} drove={drove} fought={fought} />
+        {shown?.cue && <Cue>{shown.cue}</Cue>}
+      </>
+    );
   return (
     <>
       <div
@@ -264,15 +357,7 @@ export default function PlayHud() {
           )}
         </div>
       </div>
-      {shown?.cue && (
-        <div className="pointer-events-none absolute inset-x-0 top-[34%] flex justify-center short:top-[38%]">
-          <p
-            className={`rounded-full px-5 py-1.5 font-[family-name:var(--display)] text-lg font-bold tracking-[0.1em] text-[var(--card)] shadow-[0_3px_14px_rgba(43,33,24,0.4)] ${shown.cue !== "Shield!" && shown.cue !== "Hold them in" ? "bg-[#4f7a3a]/90" : "bg-[#8e2f25]/90"}`}
-          >
-            {shown.cue}
-          </p>
-        </div>
-      )}
+      {shown?.cue && <Cue>{shown.cue}</Cue>}
     </>
   );
 }

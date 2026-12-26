@@ -8,12 +8,23 @@ import { WATER_LEVEL } from "../data/layout";
 import { type Agent, allAgents, GROUP } from "../people/agents";
 import { PEOPLE_STATE } from "../people/motion";
 import Citizen, { newPose } from "../walk/Citizen";
+import { HORSE_BODY } from "../walk/contact";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
 import { dropHorse, herd } from "./herd";
-import { SADDLE } from "./horse";
+import { HORSE, SADDLE } from "./horse";
 import { RIDERS } from "./riders-out";
+import {
+  ABROAD,
+  ASIDE,
+  advance,
+  along,
+  everyone,
+  type Going,
+  gap,
+  type Rides,
+} from "./steer";
 
 /** So many at once, from this near, and followed until this far. */
 const MOST = 4;
@@ -41,19 +52,10 @@ const LOOKS = Array.from({ length: MOST }, (_, i) => ({
 
 const PASSING = 1e6;
 
-type Rider = {
-  /** Which street, PASSING for a way of their own, or -1; how far along it, and which way they go. */
+type Rider = Rides & {
+  /** Which street, PASSING for a way of their own, or -1. */
   way: number;
-  path: [number, number][];
-  s: number;
-  dir: 1 | -1;
-  x: number;
   y: number;
-  z: number;
-  yaw: number;
-  speed: number;
-  /** What they like to go at. */
-  pace: number;
 };
 
 /** The long, straight walks of the city's own people: open the whole way. */
@@ -122,6 +124,13 @@ export default function Riders({ walk }: { walk: Walk }) {
           yaw: 0,
           speed: 0,
           pace: [2.6, 3.8, 2.2, 4.2][i],
+          side: 0,
+          aim: 0,
+          gait: 1,
+          heading: 0,
+          look: i * 0.05,
+          stuck: 0,
+          jam: 0,
         }),
       ),
     }),
@@ -130,6 +139,7 @@ export default function Riders({ walk }: { walk: Walk }) {
   useEffect(
     () => () => {
       RIDERS.out = 0;
+      for (let i = 0; i < MOST; i++) ABROAD.delete(`rider${i}`);
     },
     [],
   );
@@ -147,7 +157,10 @@ export default function Riders({ walk }: { walk: Walk }) {
     if (agents !== state.agents) {
       state.agents = agents;
       state.ways = streets(agents);
-      for (const r of state.riders) r.way = -1;
+      state.riders.forEach((r, i) => {
+        r.way = -1;
+        ABROAD.delete(`rider${i}`);
+      });
     }
     const { hour, density } = PEOPLE_STATE;
     const open =
@@ -158,9 +171,12 @@ export default function Riders({ walk }: { walk: Walk }) {
         : 0;
     state.riders.forEach((r, i) => {
       if (r.way < 0) return;
-      ride(r, walk, dt);
+      ride(r, `rider${i}`, walk, dt);
       const d = Math.hypot(r.x - PLAYER.x, r.z - PLAYER.z);
-      if (i >= open || d > FAR) r.way = -1;
+      if (i >= open || d > FAR) {
+        r.way = -1;
+        ABROAD.delete(`rider${i}`);
+      }
     });
     state.look -= dt;
     if (state.look <= 0) {
@@ -171,7 +187,8 @@ export default function Riders({ walk }: { walk: Walk }) {
       if (
         r &&
         ((i < 2 && (pass(r, walk) || pass(r, walk) || pass(r, walk))) ||
-          enter(r, state.ways, state.riders))
+          enter(r, state.ways, state.riders)) &&
+        settle(r, walk)
       )
         setBodies((n) => Math.max(n, i + 1));
     }
@@ -262,6 +279,19 @@ function pass(r: Rider, walk: Walk) {
       const x = mx + sx * d;
       const z = mz + sz * d;
       if (walk.clearance(x, at + 1.2, z, sx, 0, sz, 9.5) < 9.4) break;
+      // And not along a wall.
+      const beside = (s: number, on: number) =>
+        walk.clearance(
+          x + sx * on,
+          at + 1.2,
+          z + sz * on,
+          sz * s,
+          0,
+          -sx * s,
+          1,
+        );
+      if ([0, 4, 8].some((on) => beside(1, on) < 0.9 || beside(-1, on) < 0.9))
+        break;
       const next = walk.floor(x + sx * 8, at, z + sz * 8, 1.8, 2.5);
       if (
         next === null ||
@@ -297,61 +327,101 @@ function start(r: Rider) {
   r.y = groundAt(p.x, p.z);
   r.yaw = Math.atan2(p.dx * r.dir, p.dz * r.dir);
   r.speed = r.pace;
+  r.heading = Math.atan2(p.dx, p.dz);
+  r.side = 0;
+  r.aim = 0;
+  r.gait = 1;
+  r.stuck = 0;
+  r.jam = 0;
 }
 
-const spot = { x: 0, z: 0, dx: 0, dz: 1, len: 0 };
-/** The point `s` metres along a way, which way it runs there, and its length. */
-function along(path: [number, number][], s: number) {
-  let left = s;
-  let found = false;
-  spot.len = 0;
-  for (let i = 1; i < path.length; i++) {
-    const [ax, az] = path[i - 1];
-    const dx = path[i][0] - ax;
-    const dz = path[i][1] - az;
-    const l = Math.hypot(dx, dz) || 1;
-    spot.len += l;
-    if (found) continue;
-    if (left <= l || i === path.length - 1) {
-      const k = Math.min(1, left / l);
-      Object.assign(spot, {
-        x: ax + dx * k,
-        z: az + dz * k,
-        dx: dx / l,
-        dz: dz / l,
-      });
-      found = true;
-    }
-    left -= l;
-  }
-  return spot;
+/** Clear of the walls from the start; and not on top of anyone. */
+function settle(r: Rider, walk: Walk) {
+  const [left, right] = room(r, walk);
+  r.side =
+    left + right < 0 ? (right - left) / 2 : Math.max(-left, Math.min(right, 0));
+  r.aim = r.side;
+  r.x -= Math.cos(r.heading) * r.side;
+  r.z += Math.sin(r.heading) * r.side;
+  if (everyone("", others).every((g) => gap(r.x, r.z, r.yaw, g) > 1))
+    return true;
+  r.way = -1;
+  return false;
 }
 
-function ride(r: Rider, walk: Walk, dt: number) {
-  const p = along(r.path, r.s);
-  const { len } = p;
-  // Round at the end of it.
-  if (r.s < 3 && r.dir < 0) r.dir = 1;
-  else if (r.s > len - 3 && r.dir > 0) r.dir = -1;
-  const want = Math.atan2(p.dx * r.dir, p.dz * r.dir);
-  const off = Math.atan2(Math.sin(want - r.yaw), Math.cos(want - r.yaw));
-  r.yaw += Math.max(-1.7 * dt, Math.min(1.7 * dt, off));
-  // They pull up for anyone in the way.
+const GOING = { turn: 0, fore: HORSE_BODY.fore, aft: HORSE_BODY.aft };
+const others: Going[] = [];
+
+function ride(r: Rider, key: string, walk: Walk, dt: number) {
+  // Round carts and litters, one another, the watch, and the players.
+  everyone(key, others);
+  others.push(
+    HORSE.riding
+      ? {
+          ...GOING,
+          x: PLAYER.x,
+          z: PLAYER.z,
+          yaw: HORSE.yaw,
+          pace: HORSE.speed,
+          r: HORSE_BODY.r,
+        }
+      : {
+          x: PLAYER.x,
+          z: PLAYER.z,
+          yaw: 0,
+          pace: 0,
+          turn: 0,
+          fore: 0,
+          aft: 0,
+          r: 0.45,
+        },
+  );
   const px = PLAYER.x - r.x;
   const pz = PLAYER.z - r.z;
   const ahead = px * Math.sin(r.yaw) + pz * Math.cos(r.yaw);
   const aside = Math.abs(px * Math.cos(r.yaw) - pz * Math.sin(r.yaw));
   const held = ahead > 0 && ahead < 2.4 + r.speed * 0.8 && aside < 1.1;
-  const pace = held ? 0 : r.pace * Math.max(0.15, Math.cos(off));
-  r.speed += Math.max(-7 * dt, Math.min(2.5 * dt, pace - r.speed));
-  r.s = Math.max(
-    0,
-    Math.min(len, r.s + r.dir * r.speed * Math.max(0, Math.cos(off)) * dt),
-  );
-  along(r.path, r.s);
-  r.x = spot.x;
-  r.z = spot.z;
+  advance(r, others, () => room(r, walk), held, dt);
+  ABROAD.set(key, {
+    ...GOING,
+    x: r.x,
+    z: r.z,
+    yaw: r.yaw,
+    pace: r.speed,
+    r: HORSE_BODY.r,
+    waited: true,
+  });
   const ground = groundAt(r.x, r.z);
   const y = walk.floor(r.x, Math.max(ground, r.y), r.z, 1.2, 3) ?? ground;
   r.y = Math.abs(y - r.y) > 1.5 ? y : r.y + (y - r.y) * Math.min(1, dt * 9);
+}
+
+/** How far a horse may leave its line, to the left and to the right of it:
+ * short of walls, water and banks, here and a little further on. */
+function room(r: Rider, walk: Walk): [number, number] {
+  const out = [ASIDE, ASIDE];
+  for (const on of [0, 2.5, 5]) {
+    const p = along(r.path, Math.max(0, r.s + r.dir * on));
+    const { x, z, dx, dz } = p;
+    const y = walk.floor(x, r.y, z, 1.8, 3) ?? groundAt(x, z);
+    for (const [k, s] of [
+      [0, -1],
+      [1, 1],
+    ] as const) {
+      const wall =
+        walk.clearance(x, y + 1.2, z, -dz * s, 0, dx * s, ASIDE + 0.8) - 0.75;
+      out[k] = Math.min(out[k], wall);
+      for (const d of [1.3, 2.7, 4]) {
+        if (d - 1.3 >= out[k]) break;
+        const fx = x - dz * s * d;
+        const fz = z + dx * s * d;
+        const f = walk.floor(fx, y, fz, 1.8, 3) ?? groundAt(fx, fz);
+        if (Math.abs(f - y) > 0.45 * d + 0.3 || f < WATER_LEVEL + 0.5) {
+          out[k] = Math.max(0, d - 1.3);
+          break;
+        }
+      }
+    }
+  }
+  return [out[0], out[1]];
 }

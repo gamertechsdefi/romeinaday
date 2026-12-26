@@ -648,7 +648,7 @@ export default function CityMap() {
   };
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-[rgba(20,16,12,0.45)] p-2 sm:p-6">
+    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[rgba(20,16,12,0.45)] p-2 sm:p-6">
       <div
         role="dialog"
         aria-modal="true"

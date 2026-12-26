@@ -9,8 +9,10 @@ import { useCrime } from "../crime/state";
 import { useLife } from "../life/store";
 import { usePlay } from "../play/state";
 import { useCity } from "../state/store";
+import { useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import Commentator from "./Commentator";
+import Line from "./Line";
 import { card } from "./styles";
 
 /** From this near, metres, passers-by are told what is on. */
@@ -79,10 +81,32 @@ export default function ArenaHud() {
     return () => window.clearInterval(t);
   }, [ready]);
 
+  const touch = useTouch();
+
   // The commentator is there from the start: the first tap lets him speak.
   const inside = ready && !!shown?.inside;
   if (!ready || !shown || wanted || playing)
     return <Commentator inside={false} />;
+  if (touch)
+    return (
+      <>
+        <Line
+          key={shown.inside ? "inside" : shown.title}
+          rank="show"
+          ms={shown.inside ? undefined : 4000}
+        >
+          <span className="min-w-0">
+            <span className="block text-[0.65rem] tracking-[0.1em] text-[#f0c55a]">
+              {shown.title}
+            </span>
+            {shown.line}
+          </span>
+        </Line>
+        <div className="pointer-events-none absolute right-3 top-[13.25rem] short:top-[9.5rem] [&_button]:mt-0">
+          <Commentator inside={inside} />
+        </div>
+      </>
+    );
   return (
     <div
       className={`pointer-events-none absolute inset-x-0 top-6 flex justify-center px-3 sm:pl-[20.5rem] sm:pr-[13rem] short:top-3 short:pl-[20.5rem] short:pr-[8.5rem] ${living ? "max-sm:top-[17rem]" : "max-sm:top-[11.5rem]"}`}

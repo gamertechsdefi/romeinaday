@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /**
  * What the on-screen controls ask of the walker, beside the keyboard: plain
  * fields the walker reads each frame. The presses (jump, use, alt) stay set
@@ -36,6 +38,9 @@ export function releasePad() {
   INPUT.lift = 0;
 }
 
+let touch = false;
+const listeners = new Set<() => void>();
+
 /**
  * Played by touch, or by keyboard: marks the page, which shows the controls
  * and lays the panels out to suit (the `touch:` variant in globals.css).
@@ -46,4 +51,26 @@ export function setTouch(on: boolean) {
     releasePad();
     INPUT.run = false;
   }
+  if (on === touch) return;
+  touch = on;
+  for (const l of listeners) l();
+}
+export const byTouch = () => touch;
+/** The same for what draws a different thing by touch, not only a smaller one. */
+export function useTouch() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+    byTouch,
+    () => false,
+  );
+}
+
+/** A tick in the hand, on the phones that have one (not iPhones). */
+export function buzz(ms: number | number[] = 8) {
+  if (touch) navigator.vibrate?.(ms);
 }

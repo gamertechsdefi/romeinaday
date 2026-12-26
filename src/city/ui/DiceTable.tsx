@@ -6,7 +6,8 @@ import { STAKES, sum, type Throw, type Thrown } from "../dice/rules";
 import { useLife } from "../life/store";
 import { serverNow } from "../net/presence";
 import { leaveTable, stake, usePlay } from "../play/state";
-import { card, chip } from "./styles";
+import Sheet from "./Sheet";
+import { chip } from "./styles";
 import { Purse } from "./Vitals";
 
 /** The dice tumble this long before they lie still. */
@@ -172,74 +173,71 @@ export default function DiceTable() {
   const rolling = !!last && rolled === last.at;
   const others = table.seats.filter((s) => s !== mine);
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.25)] p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dice-title"
-        className={`${card} flex max-h-full w-full max-w-md flex-col overflow-y-auto rounded-md px-5 py-4 text-sm text-[var(--ink)] short:max-w-2xl`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2
-            id="dice-title"
-            className="min-w-0 flex-1 font-[family-name:var(--display)] tracking-[0.18em]"
-          >
-            DICE
-            <span className="block truncate font-sans text-xs tracking-normal text-[var(--ink-soft)]">
-              {tavern}
-            </span>
-          </h2>
-          <Purse denarii={denarii} />
-          <button type="button" className={chip} onClick={leaveTable}>
-            Leave
-          </button>
-        </div>
-        <div aria-live="polite" className="mt-3 min-h-[7.5rem]">
-          {last ? (
-            <ul>
-              {last.thrown.map((t) => (
-                <Row
-                  key={t.id}
-                  t={t}
-                  best={t.id === last.winner}
-                  rolling={rolling}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="leading-relaxed text-[var(--ink-soft)]">
-              Three dice each, and the highest throw takes the stakes. You play
-              against whoever is at the table; alone, against the taverner.
-            </p>
-          )}
-        </div>
-        <p className="mt-2 font-semibold tabular-nums">
-          {table.at
-            ? `${
-                mine ? `You have ${mine.stake} down` : "Put your stake down"
-              }${others.length ? `, ${others.map((s) => `${s.name} ${s.stake}`).join(", ")}` : ""}. The throw is in ${seconds}`
-            : "What will you put on the next throw?"}
-        </p>
-        <div className="mt-2 grid grid-cols-4 gap-2">
-          {STAKES.map((n) => (
-            <button
-              key={n}
-              type="button"
-              disabled={denarii < n || !!mine || rolling}
-              onClick={() => stake(n)}
-              className="rounded bg-[var(--terracotta)] px-2 py-2 font-semibold text-[var(--parchment)] hover:opacity-90 disabled:opacity-35 touch:min-h-11"
-            >
-              {n} d
-            </button>
-          ))}
-        </div>
-        {denarii < 1 && (
-          <p className="mt-2 text-xs text-[var(--ink-soft)]">
-            Your purse is empty. Catch some fish for the fishmonger on the quay,
-            or win a race.
+    <Sheet
+      titleId="dice-title"
+      onClose={leaveTable}
+      className="max-w-md overflow-y-auto touch:max-w-none"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          id="dice-title"
+          className="min-w-0 flex-1 font-[family-name:var(--display)] tracking-[0.18em]"
+        >
+          DICE
+          <span className="block truncate font-sans text-xs tracking-normal text-[var(--ink-soft)]">
+            {tavern}
+          </span>
+        </h2>
+        <Purse denarii={denarii} />
+        <button type="button" className={chip} onClick={leaveTable}>
+          Leave
+        </button>
+      </div>
+      <div aria-live="polite" className="mt-3 min-h-[7.5rem]">
+        {last ? (
+          <ul>
+            {last.thrown.map((t) => (
+              <Row
+                key={t.id}
+                t={t}
+                best={t.id === last.winner}
+                rolling={rolling}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="leading-relaxed text-[var(--ink-soft)]">
+            Three dice each, and the highest throw takes the stakes. You play
+            against whoever is at the table; alone, against the taverner.
           </p>
         )}
       </div>
-    </div>
+      <p className="mt-2 font-semibold tabular-nums">
+        {table.at
+          ? `${
+              mine ? `You have ${mine.stake} down` : "Put your stake down"
+            }${others.length ? `, ${others.map((s) => `${s.name} ${s.stake}`).join(", ")}` : ""}. The throw is in ${seconds}`
+          : "What will you put on the next throw?"}
+      </p>
+      <div className="mt-2 grid grid-cols-4 gap-2">
+        {STAKES.map((n) => (
+          <button
+            key={n}
+            type="button"
+            disabled={denarii < n || !!mine || rolling}
+            onClick={() => stake(n)}
+            className="rounded bg-[var(--terracotta)] px-2 py-2 font-semibold text-[var(--parchment)] hover:opacity-90 disabled:opacity-35 touch:min-h-11"
+          >
+            {n} d
+          </button>
+        ))}
+      </div>
+      {denarii < 1 && (
+        <p className="mt-2 text-xs text-[var(--ink-soft)]">
+          Your purse is empty. Catch some fish for the fishmonger on the quay,
+          or win a race.
+        </p>
+      )}
+    </Sheet>
   );
 }

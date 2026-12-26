@@ -7,9 +7,12 @@ import { canRide, journey, loafPrice, RENT_WEEK, TRADES } from "../life/model";
 import { lifeActions, useLife, worldNow } from "../life/store";
 import { destinations } from "../life/travel";
 import { city, useCity } from "../state/store";
+import { useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import { LAST_HOUR } from "../world/sun";
 import GoalPointer from "./GoalPointer";
+import Line from "./Line";
+import Sheet from "./Sheet";
 import { card, chip } from "./styles";
 import { Purse, Vital } from "./Vitals";
 
@@ -25,6 +28,21 @@ function Toasts() {
       s.beaten > 0 ||
       s.cells > 0,
   );
+  const touch = useTouch();
+  if (touch) {
+    const t = toasts.at(-1);
+    return t ? (
+      <Line key={t.id} rank="word" bad={t.bad} ms={3500}>
+        <span>{t.text}</span>
+        {t.amount !== undefined && (
+          <strong className="shrink-0 tabular-nums">
+            {t.amount > 0 ? "+" : ""}
+            {t.amount} d
+          </strong>
+        )}
+      </Line>
+    ) : null;
+  }
   return (
     <div
       aria-live="polite"
@@ -115,47 +133,44 @@ function Travel() {
   const yours = stops.filter((d) => d.group === "yours");
   const inCity = stops.filter((d) => d.group === "city");
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.25)] p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="travel-title"
-        className={`${card} flex max-h-[85vh] w-full max-w-md flex-col rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
-      >
-        <div className="flex items-baseline justify-between">
-          <h2
-            id="travel-title"
-            className="font-[family-name:var(--display)] tracking-[0.18em]"
-          >
-            ACROSS THE CITY
-          </h2>
-          <button
-            type="button"
-            className={chip}
-            onClick={() => lifeActions.showTravel(false)}
-          >
-            Close
-          </button>
-        </div>
-        <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
-          {life.carrying
-            ? "Hand the sack in first: it belongs to the guild."
-            : rides
-              ? "On your horse the way is short and does not tire you; bearers carry you for a fare."
-              : "On foot, the way tires you and makes you hungry as it would; bearers carry you for a fare, and you arrive rested."}
-        </p>
-        <div className="mt-2 overflow-y-auto pr-1">
-          <h3 className="mt-1 text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]">
-            YOUR PLACES
-          </h3>
-          <ul>{yours.map(row)}</ul>
-          <h3 className="mt-3 text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]">
-            THE CITY
-          </h3>
-          <ul>{inCity.map(row)}</ul>
-        </div>
+    <Sheet
+      titleId="travel-title"
+      onClose={() => lifeActions.showTravel(false)}
+      className="max-w-md touch:max-w-none"
+    >
+      <div className="flex items-baseline justify-between">
+        <h2
+          id="travel-title"
+          className="font-[family-name:var(--display)] tracking-[0.18em]"
+        >
+          ACROSS THE CITY
+        </h2>
+        <button
+          type="button"
+          className={chip}
+          onClick={() => lifeActions.showTravel(false)}
+        >
+          Close
+        </button>
       </div>
-    </div>
+      <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
+        {life.carrying
+          ? "Hand the sack in first: it belongs to the guild."
+          : rides
+            ? "On your horse the way is short and does not tire you; bearers carry you for a fare."
+            : "On foot, the way tires you and makes you hungry as it would; bearers carry you for a fare, and you arrive rested."}
+      </p>
+      <div className="mt-2 overflow-y-auto pr-1">
+        <h3 className="mt-1 text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]">
+          YOUR PLACES
+        </h3>
+        <ul>{yours.map(row)}</ul>
+        <h3 className="mt-3 text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]">
+          THE CITY
+        </h3>
+        <ul>{inCity.map(row)}</ul>
+      </div>
+    </Sheet>
   );
 }
 
@@ -168,79 +183,76 @@ function Strongbox() {
     lifeActions.act({ type: "strongbox", amount });
   const btn = `${chip} disabled:opacity-40 touch:min-h-11`;
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.25)] p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="box-title"
-        className={`${card} max-h-full w-full max-w-sm overflow-y-auto rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
-      >
-        <div className="flex items-baseline justify-between">
-          <h2
-            id="box-title"
-            className="font-[family-name:var(--display)] tracking-[0.18em]"
-          >
-            YOUR STRONGBOX
-          </h2>
-          <button
-            type="button"
-            className={chip}
-            onClick={() => lifeActions.showBox(false)}
-          >
-            Close
-          </button>
-        </div>
-        <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
-          Whatever happens to you in the street, this stays here.
-        </p>
-        <dl className="mt-3 grid grid-cols-2 gap-3 text-center">
-          <div className="rounded border border-[var(--line)] py-2">
-            <dt className="text-xs text-[var(--ink-soft)]">In your purse</dt>
-            <dd className="text-xl font-semibold tabular-nums">
-              {life.denarii} d
-            </dd>
-          </div>
-          <div className="rounded border border-[var(--line)] py-2">
-            <dt className="text-xs text-[var(--ink-soft)]">In the box</dt>
-            <dd className="text-xl font-semibold tabular-nums">{life.box} d</dd>
-          </div>
-        </dl>
-        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
-          <button
-            type="button"
-            className={btn}
-            disabled={life.denarii < 10}
-            onClick={() => move(10)}
-          >
-            Put in 10
-          </button>
-          <button
-            type="button"
-            className={btn}
-            disabled={life.box < 10}
-            onClick={() => move(-10)}
-          >
-            Take out 10
-          </button>
-          <button
-            type="button"
-            className={btn}
-            disabled={life.denarii < 1}
-            onClick={() => move(life.denarii)}
-          >
-            Put in all
-          </button>
-          <button
-            type="button"
-            className={btn}
-            disabled={life.box < 1}
-            onClick={() => move(-life.box)}
-          >
-            Take out all
-          </button>
-        </div>
+    <Sheet
+      titleId="box-title"
+      onClose={() => lifeActions.showBox(false)}
+      className="max-w-sm overflow-y-auto touch:max-w-none"
+    >
+      <div className="flex items-baseline justify-between">
+        <h2
+          id="box-title"
+          className="font-[family-name:var(--display)] tracking-[0.18em]"
+        >
+          YOUR STRONGBOX
+        </h2>
+        <button
+          type="button"
+          className={chip}
+          onClick={() => lifeActions.showBox(false)}
+        >
+          Close
+        </button>
       </div>
-    </div>
+      <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
+        Whatever happens to you in the street, this stays here.
+      </p>
+      <dl className="mt-3 grid grid-cols-2 gap-3 text-center">
+        <div className="rounded border border-[var(--line)] py-2">
+          <dt className="text-xs text-[var(--ink-soft)]">In your purse</dt>
+          <dd className="text-xl font-semibold tabular-nums">
+            {life.denarii} d
+          </dd>
+        </div>
+        <div className="rounded border border-[var(--line)] py-2">
+          <dt className="text-xs text-[var(--ink-soft)]">In the box</dt>
+          <dd className="text-xl font-semibold tabular-nums">{life.box} d</dd>
+        </div>
+      </dl>
+      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+        <button
+          type="button"
+          className={btn}
+          disabled={life.denarii < 10}
+          onClick={() => move(10)}
+        >
+          Put in 10
+        </button>
+        <button
+          type="button"
+          className={btn}
+          disabled={life.box < 10}
+          onClick={() => move(-10)}
+        >
+          Take out 10
+        </button>
+        <button
+          type="button"
+          className={btn}
+          disabled={life.denarii < 1}
+          onClick={() => move(life.denarii)}
+        >
+          Put in all
+        </button>
+        <button
+          type="button"
+          className={btn}
+          disabled={life.box < 1}
+          onClick={() => move(-life.box)}
+        >
+          Take out all
+        </button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -256,7 +268,7 @@ function Asleep() {
     ),
   );
   return (
-    <div className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-[rgba(20,16,12,0.55)] p-4">
+    <div className="pointer-events-auto fixed inset-0 z-10 flex items-center justify-center bg-[rgba(20,16,12,0.55)] p-4">
       <div
         role="dialog"
         aria-labelledby="asleep-title"
@@ -291,7 +303,7 @@ function Summary() {
   if (!summary || !life) return null;
   const t = summary.tally;
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.35)] p-4">
+    <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.35)] p-4">
       <div
         role="dialog"
         aria-modal="true"
@@ -361,97 +373,110 @@ export default function LifeHud() {
   const trend = useCity((s) => s.economy.trend.wheat);
   const guest = useLife((s) => s.username === null);
   const health = useCrime((s) => s.health);
+  const touch = useTouch();
   if (!living || !walking || !life) return null;
   const loaf = loafPrice(wheat);
   return (
     <>
-      <section
-        aria-label="Your life"
-        className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-[19rem] px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6 short:left-3 short:top-3 short:py-2`}
-      >
-        <div className="flex items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--terracotta)] font-[family-name:var(--display)] text-base text-[var(--parchment)] shadow-[inset_0_0_0_2px_rgba(246,238,219,0.5)]"
-          >
-            {life.character.name.charAt(0).toUpperCase()}
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate font-[family-name:var(--display)] text-[0.8rem] tracking-[0.08em]">
-              {life.character.name.toUpperCase()}
-            </h2>
-            <p className="truncate text-[0.65rem] italic text-[var(--ink-soft)]">
-              {life.trade ? TRADES[life.trade] : "Newly arrived"}
-              {life.room ? " · has a second room" : ""}
-            </p>
-          </div>
-          <Purse denarii={life.denarii} />
-        </div>
-        <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5">
-          <div className="col-span-2">
-            <Vital kind="health" label="HEALTH" low="DYING" value={health} />
-          </div>
-          <Vital kind="fed" label="FED" low="HUNGRY" value={life.hunger} />
-          <Vital kind="rested" label="RESTED" low="TIRED" value={life.energy} />
-        </div>
-        <p className="mt-2 flex items-center justify-between short:hidden text-[0.65rem] text-[var(--ink-soft)]">
-          <span>
-            {life.bread} {life.bread === 1 ? "loaf" : "loaves"}
-            {life.box > 0
-              ? ` · ${life.box} d in your strongbox`
-              : " in your bag"}
-          </span>
-          <span title="The price of a loaf at the bakeries today">
-            Bread {loaf} d{" "}
+      {/* By touch, PhoneHud.tsx. */}
+      {!touch && (
+        <section
+          aria-label="Your life"
+          className={`${card} pointer-events-auto absolute left-3 right-[8.75rem] top-3 rounded-lg sm:right-auto sm:w-[19rem] px-3.5 py-3 text-sm text-[var(--ink)] sm:left-6 sm:top-6 short:left-3 short:top-3 short:py-2`}
+        >
+          <div className="flex items-center gap-2.5">
             <span
-              className={
-                trend > 0 ? "text-[#8e2f25]" : trend < 0 ? "text-[#4f6a2f]" : ""
-              }
+              aria-hidden="true"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--terracotta)] font-[family-name:var(--display)] text-base text-[var(--parchment)] shadow-[inset_0_0_0_2px_rgba(246,238,219,0.5)]"
             >
-              {trend > 0 ? "▲" : trend < 0 ? "▼" : ""}
+              {life.character.name.charAt(0).toUpperCase()}
             </span>
-          </span>
-        </p>
-        <GoalPointer className="mt-2 border-t border-[var(--line)]/60 pt-2" />
-        <div className="mt-1.5 flex items-center gap-1.5">
-          <p className="flex-1 text-[0.6rem] text-[var(--ink-soft)]">
-            <span className="max-sm:hidden touch:hidden">
-              E act · F eat · B bag · T travel · M map
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate font-[family-name:var(--display)] text-[0.8rem] tracking-[0.08em]">
+                {life.character.name.toUpperCase()}
+              </h2>
+              <p className="truncate text-[0.65rem] italic text-[var(--ink-soft)]">
+                {life.trade ? TRADES[life.trade] : "Newly arrived"}
+                {life.room ? " · has a second room" : ""}
+              </p>
+            </div>
+            <Purse denarii={life.denarii} />
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5">
+            <div className="col-span-2">
+              <Vital kind="health" label="HEALTH" low="DYING" value={health} />
+            </div>
+            <Vital kind="fed" label="FED" low="HUNGRY" value={life.hunger} />
+            <Vital
+              kind="rested"
+              label="RESTED"
+              low="TIRED"
+              value={life.energy}
+            />
+          </div>
+          <p className="mt-2 flex items-center justify-between short:hidden text-[0.65rem] text-[var(--ink-soft)]">
+            <span>
+              {life.bread} {life.bread === 1 ? "loaf" : "loaves"}
+              {life.box > 0
+                ? ` · ${life.box} d in your strongbox`
+                : " in your bag"}
+            </span>
+            <span title="The price of a loaf at the bakeries today">
+              Bread {loaf} d{" "}
+              <span
+                className={
+                  trend > 0
+                    ? "text-[#8e2f25]"
+                    : trend < 0
+                      ? "text-[#4f6a2f]"
+                      : ""
+                }
+              >
+                {trend > 0 ? "▲" : trend < 0 ? "▼" : ""}
+              </span>
             </span>
           </p>
-          {guest && (
+          <GoalPointer className="mt-2 border-t border-[var(--line)]/60 pt-2" />
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <p className="flex-1 text-[0.6rem] text-[var(--ink-soft)]">
+              <span className="max-sm:hidden touch:hidden">
+                E act · F eat · B bag · T travel · M map
+              </span>
+            </p>
+            {guest && (
+              <button
+                type="button"
+                className={`${chip} border-[var(--terracotta)] py-0.5 text-[0.65rem] max-sm:!px-2 text-[var(--terracotta)]`}
+                title="Take a name and password, to carry on from any device"
+                onClick={() => lifeActions.showAccount("save")}
+              >
+                Save
+              </button>
+            )}
             <button
               type="button"
-              className={`${chip} border-[var(--terracotta)] py-0.5 text-[0.65rem] max-sm:!px-2 text-[var(--terracotta)]`}
-              title="Take a name and password, to carry on from any device"
-              onClick={() => lifeActions.showAccount("save")}
+              className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
+              onClick={() => openPanel("bag")}
             >
-              Save
+              Bag
             </button>
-          )}
-          <button
-            type="button"
-            className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
-            onClick={() => openPanel("bag")}
-          >
-            Bag
-          </button>
-          <button
-            type="button"
-            className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
-            onClick={() => lifeActions.showTravel(true)}
-          >
-            Travel
-          </button>
-          <button
-            type="button"
-            className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
-            onClick={() => city.openMap(true)}
-          >
-            Map
-          </button>
-        </div>
-      </section>
+            <button
+              type="button"
+              className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
+              onClick={() => lifeActions.showTravel(true)}
+            >
+              Travel
+            </button>
+            <button
+              type="button"
+              className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
+              onClick={() => city.openMap(true)}
+            >
+              Map
+            </button>
+          </div>
+        </section>
+      )}
       <Toasts />
       <Travel />
       <Strongbox />

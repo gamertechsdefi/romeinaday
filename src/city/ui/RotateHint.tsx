@@ -2,17 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useCity } from "../state/store";
-import { card } from "./styles";
+import { useTouch } from "../walk/input";
+import Line from "./Line";
 
-/** How long the reminder stays up once the player is walking. */
-const SHOWN_MS = 9000;
+/** How long the reminder stays up once it has the notice line. */
+const SHOWN_MS = 3500;
 
 /** A phone turning onto its side. */
 function PhoneIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="size-7 shrink-0 animate-[turn-phone_2.8s_ease-in-out_infinite] text-[var(--terracotta)]"
+      className="size-6 shrink-0 animate-[turn-phone_2.8s_ease-in-out_infinite] text-[var(--terracotta)]"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"
@@ -37,33 +38,25 @@ export function RotateNote() {
   );
 }
 
-/** The same, for a while after setting off; turning the phone hides it. */
+/** The same, once, soon after setting off; turning the phone hides it. */
 export default function RotateHint() {
   const ready = useCity((s) => s.walking && s.walkReady && !s.landing);
-  const [done, setDone] = useState(false);
+  const touch = useTouch();
+  const [upright, setUpright] = useState(false);
   useEffect(() => {
-    if (!ready || done) return;
-    const t = window.setTimeout(() => setDone(true), SHOWN_MS);
-    return () => window.clearTimeout(t);
-  }, [ready, done]);
-  if (!ready || done) return null;
+    const q = window.matchMedia(
+      "(orientation: portrait) and (max-width: 639px)",
+    );
+    const on = () => setUpright(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  if (!ready || !touch || !upright) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-[17rem] z-[5] hidden justify-center px-4 max-sm:touch:portrait:flex">
-      <div
-        aria-live="polite"
-        className={`${card} pointer-events-auto flex items-center gap-3 rounded-full py-1.5 pl-4 pr-1.5 text-sm text-[var(--ink)]`}
-      >
-        <PhoneIcon />
-        Turn sideways for a better view
-        <button
-          type="button"
-          aria-label="Dismiss"
-          onClick={() => setDone(true)}
-          className="flex size-10 items-center justify-center rounded-full text-lg text-[var(--ink-soft)]"
-        >
-          ×
-        </button>
-      </div>
-    </div>
+    <Line rank="turn" ms={SHOWN_MS}>
+      <PhoneIcon />
+      Turn sideways for a better view
+    </Line>
   );
 }

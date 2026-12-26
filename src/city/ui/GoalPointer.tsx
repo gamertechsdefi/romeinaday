@@ -5,14 +5,20 @@ import { PLAYER } from "../walk/player";
 import { currentGoal } from "./goal";
 import { distanceText } from "./mapData";
 
+/** What the arrow says by itself, or the map does. */
+const BARE = /^(Find|Head for) (The |Temple of )?| \(.*\)$/g;
+
 /**
  * The goal and an arrow to it, turned with the camera, updated every frame
  * without re-rendering.
  */
 export default function GoalPointer({
   className = "",
+  slim = false,
 }: {
   className?: string;
+  /** On a phone: one line, the place and how far. */
+  slim?: boolean;
 }) {
   const arrow = useRef<SVGSVGElement>(null);
   const text = useRef<HTMLSpanElement>(null);
@@ -25,8 +31,10 @@ export default function GoalPointer({
       const goal = currentGoal();
       if (box.current) box.current.style.display = goal ? "" : "none";
       if (!goal) return;
-      if (text.current && text.current.textContent !== goal.text)
-        text.current.textContent = goal.text;
+      const said =
+        slim && goal.kind !== "life" ? goal.text.replace(BARE, "") : goal.text;
+      if (text.current && text.current.textContent !== said)
+        text.current.textContent = said;
       const a = arrow.current;
       const d = dist.current;
       if (!a || !d) return;
@@ -49,21 +57,31 @@ export default function GoalPointer({
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [slim]);
   return (
-    <div ref={box} className={`flex items-center gap-2 ${className}`}>
+    <div
+      ref={box}
+      className={`flex items-center ${slim ? "gap-1" : "gap-2"} ${className}`}
+    >
       <svg
         ref={arrow}
         viewBox="0 0 20 20"
-        className="size-5 shrink-0 text-[var(--terracotta)] transition-transform duration-75 data-[kind=sight]:text-[#a07a1c] data-[kind=waypoint]:text-[#3f6b8a]"
+        className={`shrink-0 text-[var(--terracotta)] transition-transform duration-75 ${slim ? "size-4 !text-[#f0c55a]" : "size-5 data-[kind=sight]:text-[#a07a1c] data-[kind=waypoint]:text-[#3f6b8a]"}`}
         aria-hidden="true"
       >
         <path d="M10 2 L16 16 L10 12.5 L4 16 Z" fill="currentColor" />
       </svg>
-      <span ref={text} className="flex-1 text-xs leading-snug" />
+      <span
+        ref={text}
+        className={
+          slim
+            ? "line-clamp-2 min-w-0 flex-1 text-[0.68rem] leading-tight"
+            : "flex-1 text-xs leading-snug"
+        }
+      />
       <span
         ref={dist}
-        className="shrink-0 text-[0.65rem] tabular-nums text-[var(--ink-soft)]"
+        className={`shrink-0 text-[0.65rem] tabular-nums ${slim ? "opacity-80" : "text-[var(--ink-soft)]"}`}
       />
     </div>
   );

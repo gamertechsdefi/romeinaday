@@ -180,6 +180,8 @@ export default function Watch({ walk }: { walk: Walk }) {
       });
   }, []);
 
+  /** When somebody last stood up to them within reach, ms. */
+  const hostileAt = useRef(0);
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
     const now = Date.now();
@@ -214,6 +216,14 @@ export default function Watch({ walk }: { walk: Walk }) {
       look.current = 0.2;
       CRIME.mark = able && !CRIME.task ? findMark() : null;
       CRIME.foe = able ? findFoe() : null;
+      const f = CRIME.foe;
+      if (
+        f &&
+        (f.kind === "guard"
+          ? stars > 0
+          : f.kind === "stranger" && FOES.get(f.id)?.mode === "fight")
+      )
+        hostileAt.current = now;
     }
     const foe = CRIME.foe;
     if (CRIME.hit && foe && able && now - CRIME.struckAt > BLOW_GAP_S * 1000) {
@@ -343,6 +353,7 @@ export default function Watch({ walk }: { walk: Walk }) {
       cells: CRIME.cells > now ? Math.ceil((CRIME.cells - now) / 1000) : 0,
       mark: CRIME.mark?.label ?? null,
       foe: CRIME.foe?.name ?? null,
+      hostile: now - hostileAt.current < 4000,
     });
     // One object for as long as one task lasts, or the bar would restart.
     if (!!CRIME.task !== !!shownTask.current) {

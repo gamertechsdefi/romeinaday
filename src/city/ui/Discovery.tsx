@@ -5,13 +5,17 @@ import { jailed, laidLow } from "../crime/state";
 import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
 import { usePlay } from "../play/state";
 import { city, useCity } from "../state/store";
+import { buzz, useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import { Portrait } from "./Guide";
+import Line from "./Line";
 import { landmarkNear } from "./mapData";
 import { card } from "./styles";
 
 /** How long the banner stays up. */
 const SHOWN_MS = 8000;
+/** By touch, once it has the notice line. */
+const GLANCE_MS = 2500;
 
 /**
  * The guided tour, as play: walking up to a monument finds it. A banner
@@ -26,6 +30,7 @@ export default function Discovery() {
   // Not over a race or a bout.
   const busy = usePlay((s) => s.mode !== null);
   const [found, setFound] = useState<string | null>(null);
+  const touch = useTouch();
 
   useEffect(() => city.loadDiscovered(), []);
 
@@ -37,14 +42,20 @@ export default function Discovery() {
       if (jailed() || laidLow()) return;
       // Passing over in the balloon is not having been there.
       const near = PLAYER.aloft > 25 ? null : landmarkNear(PLAYER.x, PLAYER.z);
-      if (near && city.discover(near)) setFound(near);
+      if (near && city.discover(near)) {
+        setFound(near);
+        buzz([15, 60, 15]);
+      }
     }, 300);
     return () => window.clearInterval(t);
   }, [walking, ready, landing]);
 
   useEffect(() => {
     if (!found) return;
-    const t = window.setTimeout(() => setFound(null), SHOWN_MS);
+    // By touch its line keeps the time (Line.tsx).
+    const t = touch
+      ? undefined
+      : window.setTimeout(() => setFound(null), SHOWN_MS);
     const key = (e: KeyboardEvent) => {
       if (e.code !== "KeyI" || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
@@ -57,16 +68,41 @@ export default function Discovery() {
       window.clearTimeout(t);
       window.removeEventListener("keydown", key);
     };
-  }, [found]);
+  }, [found, touch]);
 
   const l = found ? LANDMARK_BY_ID.get(found) : null;
-  if (!l || !walking || mapOpen || busy) return null;
+  if (!l || !walking) return null;
   const all = count === LANDMARKS.length;
+  if (touch)
+    return (
+      <Line
+        key={l.id}
+        rank="sight"
+        ms={GLANCE_MS}
+        onDone={() => setFound(null)}
+        tapLabel={`${l.english} found: read its story`}
+        onTap={() => {
+          city.select(l.id);
+          setFound(null);
+        }}
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#c8961e] font-bold text-[#fff6dc]">
+          ✓
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate font-[family-name:var(--display)] text-sm tracking-[0.04em]">
+            {l.english}
+          </span>
+          <span className="block text-[0.68rem] opacity-80">
+            {all ? "Every sight found" : `${count} of ${LANDMARKS.length}`} ·
+            tap for its story
+          </span>
+        </span>
+      </Line>
+    );
+  if (mapOpen || busy) return null;
   return (
-    <div
-      // At a show its own card has the top of a short screen.
-      className={`pointer-events-none absolute inset-x-0 top-[38%] flex justify-center px-4 short:left-[20.5rem] short:right-[8.5rem] short:px-0 ${["colosseum", "circus"].includes(l.id) ? "short:top-20" : "short:top-3"}`}
-    >
+    <div className="pointer-events-none absolute inset-x-0 top-[38%] flex justify-center px-4">
       <div
         aria-live="polite"
         className={`${card} pointer-events-auto animate-[discover_0.6s_ease-out] flex items-center gap-4 rounded-lg border-[#c8961e]/70 py-3 pl-4 pr-6 shadow-[0_4px_30px_rgba(200,150,30,0.35)]`}
@@ -88,9 +124,9 @@ export default function Discovery() {
               city.select(l.id);
               setFound(null);
             }}
-            className="mt-2 rounded bg-[var(--terracotta)] px-3 py-1 touch:py-2.5 font-[family-name:var(--display)] text-[0.68rem] tracking-[0.14em] text-[var(--parchment)] hover:opacity-90"
+            className="mt-2 rounded bg-[var(--terracotta)] px-3 py-1 font-[family-name:var(--display)] text-[0.68rem] tracking-[0.14em] text-[var(--parchment)] hover:opacity-90"
           >
-            READ ITS STORY <span className="opacity-70 touch:hidden">(I)</span>
+            READ ITS STORY <span className="opacity-70">(I)</span>
           </button>
         </div>
       </div>

@@ -21,7 +21,9 @@ import { HORSE } from "../ride/horse";
 import { rails, tiedAt } from "../ride/tied";
 import { city, getCity, useCity } from "../state/store";
 import { START } from "../swim/place";
+import { useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
+import GoalPointer from "./GoalPointer";
 import { AskXeus } from "./Guide";
 import { currentGoal, type Goal } from "./goal";
 import { drawCity, landmarkSpot, whereAt } from "./mapData";
@@ -29,7 +31,7 @@ import { card } from "./styles";
 
 /** Size of the dial, CSS pixels: on a desk, and on a phone. */
 const SIZE = 176;
-const PHONE_SIZE = 112;
+const PHONE_SIZE = 96;
 
 /** Whether the screen is phone-sized (narrow, or short), kept up to date. */
 function usePhone() {
@@ -43,6 +45,21 @@ function usePhone() {
   }, []);
   return phone;
 }
+
+/** How many sights have been found, on the rim of the dial. */
+function Found() {
+  const found = useCity((s) => s.discovered.length);
+  return (
+    <span
+      role="img"
+      aria-label={`${found} of ${LANDMARKS.length} sights found`}
+      className="pointer-events-none absolute -bottom-1 right-0 rounded-full border border-[#c8961e] bg-[rgba(38,28,20,0.9)] px-1.5 text-[0.65rem] font-semibold tabular-nums text-[#f0c55a]"
+    >
+      {found}/{LANDMARKS.length}
+    </span>
+  );
+}
+
 /** How many metres from the centre to the rim, at each zoom. */
 const ZOOMS = [140, 280, 560] as const;
 
@@ -467,11 +484,12 @@ export default function Minimap() {
     return () => cancelAnimationFrame(raf);
   }, [shown, size]);
 
+  const touch = useTouch();
   if (!shown) return null;
   const zoomBtn =
     "flex size-6 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--parchment)] text-sm leading-none text-[var(--ink)] shadow-sm hover:border-[var(--terracotta)] hover:text-[var(--terracotta)] disabled:opacity-40";
   return (
-    <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-center gap-1.5 sm:right-6 sm:top-6 short:right-3 short:top-3">
+    <div className="pointer-events-none absolute right-3 top-3 flex flex-col items-center gap-1.5 sm:right-6 sm:top-6 short:right-3 short:top-3 touch:right-3 touch:top-3 touch:items-end">
       <div className="relative">
         <button
           type="button"
@@ -486,8 +504,9 @@ export default function Minimap() {
             style={{ width: size, height: size }}
           />
         </button>
-        <AskXeus className="absolute -bottom-2 -right-1.5" />
-        <div className="pointer-events-auto absolute -bottom-1 -left-1 flex flex-col gap-1 max-sm:hidden short:hidden">
+        <AskXeus className="absolute -bottom-2 -right-1.5 touch:-left-4 touch:right-auto" />
+        {touch && <Found />}
+        <div className="pointer-events-auto absolute -bottom-1 -left-1 flex flex-col gap-1 max-sm:hidden short:hidden touch:hidden">
           <button
             type="button"
             className={zoomBtn}
@@ -508,8 +527,14 @@ export default function Minimap() {
           </button>
         </div>
       </div>
+      {/* By touch the way to go is part of the map. */}
+      {touch && (
+        <div className="mt-1.5 w-[9.5rem] rounded-2xl bg-[rgba(38,28,20,0.72)] px-2 py-0.5 text-[var(--card)]">
+          <GoalPointer slim />
+        </div>
+      )}
       <div
-        className={`${card} max-w-[11rem] rounded-full px-3 py-0.5 text-center text-[0.68rem] text-[var(--ink)] max-sm:hidden short:hidden`}
+        className={`${card} touch:hidden max-w-[11rem] rounded-full px-3 py-0.5 text-center text-[0.68rem] text-[var(--ink)] max-sm:hidden short:hidden`}
       >
         <span ref={where} className="block truncate" />
       </div>

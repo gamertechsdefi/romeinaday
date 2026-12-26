@@ -30,6 +30,8 @@ export type Remote = {
   fell: number;
   /** What was in their hand for it; null for a fist. */
   weapon: WeaponId | null;
+  /** How far to one side they are drawn, round a cart (walk/Others.tsx). */
+  aside: { x: number; z: number };
 };
 
 /** Drawn this far behind the server's clock, to have two samples to blend. */
@@ -102,6 +104,7 @@ export function nearPlayers(packed: string) {
         struck: 0,
         fell: 0,
         weapon: null,
+        aside: { x: 0, z: 0 },
       };
       remotes.set(who.id, r);
     }
@@ -192,6 +195,8 @@ export function placeOf(r: Remote, out: Sample): Sample | null {
     out.y = b.y;
     out.z = b.z;
   }
+  out.x += r.aside.x;
+  out.z += r.aside.z;
   return out;
 }
 

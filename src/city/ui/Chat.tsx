@@ -4,10 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { useWatching } from "../arena/state";
 import { lifeActions, useLife } from "../life/store";
 import { CHAT_MAX } from "../net/protocol";
+import { useTouch } from "../walk/input";
 import { card } from "./styles";
 
 /** Lines stay on screen this long after they are said, unless the box is open. */
 const SHOWN_FOR = 20_000;
+/** By touch, where the screen is small. */
+const GLANCE_FOR = 9_000;
+
+let begin: (() => void) | null = null;
+/** From the menu, within the tap: or an iPhone shows no keyboard. */
+export const openChat = () => begin?.();
 
 /**
  * Talk with the others in this instance of the city: Enter to speak, Enter
@@ -51,26 +58,40 @@ export default function Chat() {
     return () => clearInterval(t);
   }, [living]);
 
+  const touch = useTouch();
+  useEffect(() => {
+    if (!living || alone) return;
+    begin = () => {
+      input.current?.focus();
+      setOpen(true);
+    };
+    return () => {
+      begin = null;
+    };
+  }, [living, alone]);
+
   if (!living || alone) return null;
   const recent = open
     ? lines.slice(-12)
-    : lines.filter((l) => Date.now() - l.at < SHOWN_FOR).slice(-5);
+    : lines
+        .filter((l) => Date.now() - l.at < (touch ? GLANCE_FOR : SHOWN_FOR))
+        .slice(touch ? -2 : -5);
 
   return (
     <div
       className={`pointer-events-none absolute bottom-48 left-4 w-80 max-w-[calc(100vw-2rem)] text-xs sm:bottom-20 sm:left-6 ${
-        // By touch: above the pad (or, on a short screen, between the cards),
-        // and while typing at the top, clear of the on-screen keyboard.
+        // By touch: under the health bar, and while typing at the top, clear
+        // of the on-screen keyboard.
         open
           ? "touch:bottom-auto touch:left-3 touch:top-3 touch:z-20"
-          : "touch:bottom-[18rem] touch:left-5 short:touch:bottom-auto short:touch:left-[20.5rem] short:touch:top-3 short:touch:w-72"
+          : "touch:bottom-auto touch:left-3 touch:top-[13.25rem] touch:w-52 short:touch:top-[6.5rem]"
       }`}
     >
       {recent.length > 0 && (
         <ul
           aria-live="polite"
           aria-label="What people are saying"
-          className={`${card} pointer-events-auto mb-1 max-h-48 overflow-y-auto short:max-h-24 rounded px-3 py-2`}
+          className={`${touch && !open ? "text-[var(--card)] [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] [&_*]:text-[var(--card)]" : `${card} pointer-events-auto`} mb-1 max-h-48 overflow-y-auto short:max-h-24 rounded px-3 py-2`}
         >
           {recent.map((l) => (
             <li key={l.id} className="py-0.5 text-[var(--ink)]">
@@ -124,21 +145,6 @@ export default function Chat() {
             ? `${instance?.name ?? "Rome"} · ${instance ? `${instance.players} of ${instance.capacity}` : ""} · Enter to talk`
             : "Reconnecting to the city…"}
         </p>
-      )}
-      {!open && (
-        <button
-          type="button"
-          disabled={status !== "online"}
-          onClick={() => {
-            input.current?.focus();
-            setOpen(true);
-          }}
-          className={`${card} pointer-events-auto hidden min-h-9 items-center rounded-full px-3 text-[var(--ink)] touch:inline-flex`}
-        >
-          {status === "online"
-            ? `Talk · ${instance ? `${instance.players} here` : "Rome"}`
-            : "Reconnecting…"}
-        </button>
       )}
     </div>
   );

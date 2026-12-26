@@ -3,7 +3,8 @@
  * line of its own, by the clock (people/motion.ts). Near the player it keeps
  * to that line only roughly: it comes about in a loop at the end of its way,
  * instead of on the spot; bears aside for one it meets, or passes, on the
- * same road; and waits for one that crosses its way or is turning in it.
+ * same road; and waits for one that crosses its way or is turning in it, and
+ * for a horse that stands before it.
  * Plain sums, no three.js.
  */
 
@@ -155,8 +156,10 @@ type Spot = {
   turning: boolean;
 };
 
+type Reach = Pick<Way, "fore" | "aft" | "r">;
+
 /** How near two stand, side to side. */
-function apart(a: Way, p: Spot, b: Way, q: Spot) {
+function apart(a: Reach, p: Spot, b: Reach, q: Spot) {
   let least = Number.POSITIVE_INFINITY;
   const N = 5;
   for (let i = 0; i <= N; i++) {
@@ -224,6 +227,16 @@ function meets(
   return false;
 }
 
+/** A horse in its way, as `apart` wants it. */
+type Horse = {
+  x: number;
+  z: number;
+  yaw: number;
+  fore: number;
+  aft: number;
+  r: number;
+};
+
 export function makeTraffic() {
   /** For two that have to do with each other: which side a has taken, or who
    * waits. */
@@ -240,6 +253,7 @@ export function makeTraffic() {
       ids: readonly number[],
       time: number,
       dt: number,
+      horses: readonly Horse[] = [],
     ) {
       frame++;
       const want = all.map(() => 0);
@@ -352,6 +366,33 @@ export function makeTraffic() {
           pair.seen = frame;
           if (!known) pairs.set(key, pair);
           (who === 1 ? a : b).held = true;
+        }
+      // And for a horse that has nowhere to go but there.
+      for (const h of horses)
+        for (let i = 0; i < all.length; i++) {
+          const m = all[i];
+          if (m.held || m.known < 0.4) continue;
+          const reach = m.way.fore + h.fore + m.way.r + h.r + 2.5;
+          if ((h.x - m.x) ** 2 + (h.z - m.z) ** 2 > reach * reach) continue;
+          const at = {
+            x: h.x,
+            z: h.z,
+            dx: Math.sin(h.yaw),
+            dz: Math.cos(h.yaw),
+            turning: false,
+          };
+          const now = apart(m.way, facing(m), h, at);
+          for (const k of [1, 2]) {
+            const p = look(i)[k];
+            const off = m.drift * k * EVERY;
+            const then = apart(
+              m.way,
+              { ...p, x: p.x - p.dz * off, z: p.z + p.dx * off },
+              h,
+              at,
+            );
+            if (then < 0.2 && then < now - 0.02) m.held = true;
+          }
         }
       if (frame % 30 === 0)
         for (const [k, p] of pairs) if (frame - p.seen > 60) pairs.delete(k);

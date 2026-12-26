@@ -7,6 +7,7 @@ import { LANDMARK_BY_ID, LANDMARKS } from "../data/landmarks";
 import { objective } from "../life/objective";
 import { getLife } from "../life/store";
 import { getCity } from "../state/store";
+import { byTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import { landmarkSpot } from "./mapData";
 
@@ -45,7 +46,8 @@ export function currentGoal(): Goal | null {
   const { life, living } = getLife();
   if (life && living) {
     const o = objective(life, c.hour, PLAYER.x, PLAYER.z);
-    return { text: o.text, place: o.place, kind: "life" };
+    const text = byTouch() ? o.text.replace(" (T to travel)", "") : o.text;
+    return { text, place: o.place, kind: "life" };
   }
   const sight = nextSight(c.discovered, PLAYER.x, PLAYER.z);
   if (sight) {

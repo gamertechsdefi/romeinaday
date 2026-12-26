@@ -1,8 +1,19 @@
 /**
  * The city watch, run on this device alone. They come along the way the
  * player ran, which is a way that can be run; cut straight across when they
- * see them; and look about where they lost them. No three.js.
+ * see them; and look about where they lost them. Carts, riders and whoever
+ * else is in the street they go round. No three.js.
  */
+import {
+  ABROAD,
+  AFOOT,
+  everyone,
+  type Going,
+  gap,
+  MOUNTED,
+  runsInto,
+} from "../ride/steer";
+import { HORSE_BODY } from "../walk/contact";
 import type { Walk } from "../walk/physics";
 import { groundAt } from "../world/heightfield";
 
@@ -12,14 +23,22 @@ const SIGHT = 48;
 /** Metres between the marks of the player's way, and how many are kept. */
 const STEP = 1.2;
 const KEEP = 110;
-/** How near a blow lands, on foot and from a horse. */
+/** How near they strike: man to man; from a horse at someone on foot; from
+ * the ground at a rider; and from one horse to another, nose to tail. */
 const ARM = 1.35;
-const ARM_RIDING = 2.4;
-/** Seconds from the start of a blow until it lands, and between two. */
+const ARM_DOWN = 2.1;
+const ARM_UP = 2.4;
+const ARM_BOTH = 2.85;
+/** Seconds ahead that they look at what moves, and in what steps. */
+const LOOK = 1.4;
+const LOOKS = 0.2;
+/** Seconds from the start of a blow until it lands. */
 const SWING = 0.35;
-const GAP = 1.5;
-/** So many of them can get at someone at once. */
-const AT_ONCE = 3;
+/** What they allow someone on foot, and someone on a horse: seconds between
+ * one man's blows, how many can get at them at once, and how far they may
+ * have got from a blow, metres, and still be hit. */
+const ON_FOOT = { gap: 1.9, most: 2, slip: 0.25 };
+const ON_HORSE = { gap: 1.5, most: 3, slip: 0.35 };
 /** Felled, a watchman lies this long. */
 const LIES = 6;
 /** When it is over they go their way, and are gone after so long. */
@@ -104,6 +123,26 @@ type Quarry = {
   down: boolean;
 };
 
+/** Where one of them is, for everyone else who minds the traffic. */
+function tell(i: number, g: Guard) {
+  if (!g.on) {
+    ABROAD.delete(`guard${i}`);
+    return;
+  }
+  ABROAD.set(`guard${i}`, {
+    x: g.x,
+    z: g.z,
+    yaw: g.yaw,
+    pace: g.speed,
+    turn: 0,
+    fore: g.mounted ? HORSE_BODY.fore : 0,
+    aft: g.mounted ? HORSE_BODY.aft : 0,
+    r: g.mounted ? HORSE_BODY.r : AFOOT.r,
+    waited: g.mounted,
+  });
+}
+
+const about: Going[] = [];
 const turn = (a: number, b: number) =>
   Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -147,12 +186,16 @@ export function makeChase(walk: Walk) {
 
   function enter(g: Guard, i: number, q: Quarry, mounted: boolean) {
     let at: { x: number; y: number; z: number } | null = null;
+    // Not where a cart or somebody else is just now.
+    everyone(`guard${i}`, about);
+    const taken = (x: number, z: number) =>
+      about.some((o) => gap(x, z, Math.atan2(q.x - x, q.z - z), o) < 0.6);
     // From behind, along the way they came…
     if (i % 2 === 0)
       for (let k = way.length - 1; k >= 0; k--) {
         const m = way[k];
         const d = Math.hypot(m.x - q.x, m.z - q.z);
-        if (d > 20 && d < 60 && m.y > KNEE_DEEP) {
+        if (d > 20 && d < 60 && m.y > KNEE_DEEP && !taken(m.x, m.z)) {
           at = m;
           break;
         }
@@ -171,6 +214,7 @@ export function makeChase(walk: Walk) {
         const z = q.z + sz * far;
         const y = walk.floor(x, q.y, z, 5, 9);
         if (y === null || y < KNEE_DEEP || Math.abs(y - q.y) > 5) continue;
+        if (taken(x, z)) continue;
         best = far;
         at = { x, y, z };
       }
@@ -250,7 +294,35 @@ export function makeChase(walk: Walk) {
 
     // Round whatever stands in front of him.
     const reach = (g.mounted ? 2.4 : 1.1) + g.speed * 0.22;
+    const me = g.mounted ? MOUNTED : AFOOT;
+    // Of his fellows on foot he only keeps a pace apart, further down.
+    const met = everyone(`guard${i}`, about).filter(
+      (o) =>
+        (o.fore > 0 || g.mounted) && (o.x - g.x) ** 2 + (o.z - g.z) ** 2 < 625,
+    );
+    const now = met.map((o) => gap(g.x, g.z, g.yaw, o, me));
+    /** Whether nobody will be in the way there, before he is where he is going. */
+    const free = (a: number) => {
+      const v = Math.max(g.speed, 2);
+      for (let t = LOOKS; t <= LOOK && v * t < d - 1; t += LOOKS)
+        for (let k = 0; k < met.length; k++) {
+          const o = met[k];
+          const yaw = o.yaw + o.turn * t;
+          const then = {
+            ...o,
+            yaw,
+            x: o.x + Math.sin(yaw) * o.pace * t,
+            z: o.z + Math.cos(yaw) * o.pace * t,
+          };
+          const x = g.x + Math.sin(a) * v * t;
+          const z = g.z + Math.cos(a) * v * t;
+          if (gap(x, z, a, then, me) < Math.min(0.2, now[k] - 0.05))
+            return false;
+        }
+      return true;
+    };
     const open = (a: number) =>
+      free(a) &&
       walk.clearance(
         g.x,
         g.y + 0.95,
@@ -260,7 +332,7 @@ export function makeChase(walk: Walk) {
         Math.cos(a),
         Math.min(reach, Math.max(0.8, d)),
       ) >=
-      Math.min(reach, Math.max(0.8, d)) - 0.05;
+        Math.min(reach, Math.max(0.8, d)) - 0.05;
     let go = want;
     if (!looking && pace > 0 && !open(want)) {
       const first = g.dodge >= 0 ? 1 : -1;
@@ -279,7 +351,20 @@ export function makeChase(walk: Walk) {
     if (looking && !leaving) go = g.yaw + 1.1 * dt * (i % 2 ? 1 : -1) * 3;
     const most = (g.mounted ? 2.8 : 8) * dt;
     const off = turn(g.yaw, go);
-    g.yaw += Math.max(-most, Math.min(most, off));
+    // Nor do they turn, or step, into anyone: not the one they are after either.
+    if (!q.crowd)
+      met.push({
+        x: q.x,
+        z: q.z,
+        yaw: q.yaw,
+        pace: 0,
+        turn: 0,
+        fore: q.riding ? HORSE_BODY.fore : 0,
+        aft: q.riding ? HORSE_BODY.aft : 0,
+        r: q.riding ? HORSE_BODY.r : AFOOT.r,
+      });
+    const yaw = g.yaw + Math.max(-most, Math.min(most, off));
+    if (!runsInto(g, { x: g.x, z: g.z, yaw }, met, me)) g.yaw = yaw;
     pace *= Math.max(0.25, Math.cos(off));
     g.speed += Math.max(-12 * dt, Math.min(7 * dt, pace - g.speed));
 
@@ -294,6 +379,20 @@ export function makeChase(walk: Walk) {
       if (a > 0.01 && a < 1.2) {
         nx += (ax / a) * (1.2 - a) * 0.3;
         nz += (az / a) * (1.2 - a) * 0.3;
+      }
+    }
+    if (runsInto(g, { x: nx, z: nz, yaw: g.yaw }, met, me)) {
+      g.speed *= 0.5;
+      // Back a step, for room to turn.
+      nx = g.x - Math.sin(g.yaw) * 0.8 * dt;
+      nz = g.z - Math.cos(g.yaw) * 0.8 * dt;
+      if (
+        g.sees && d < 3.2
+          ? true
+          : runsInto(g, { x: nx, z: nz, yaw: g.yaw }, met, me)
+      ) {
+        nx = g.x;
+        nz = g.z;
       }
     }
     const step = Math.hypot(nx - g.x, nz - g.z);
@@ -337,35 +436,44 @@ export function makeChase(walk: Walk) {
       }
       let seen = false;
       let hits = 0;
+      const ease = q.riding ? ON_HORSE : ON_FOOT;
       GUARDS.forEach((g, i) => {
         if (!g.on) return;
         if (g.down > 0) {
           g.down -= dt;
           if (g.down <= 0) g.on = false;
+          tell(i, g);
           return;
         }
         run(g, i, q, stars, dt);
+        tell(i, g);
         if (!g.on || stars === 0 || q.down) {
           g.lands = -1;
           return;
         }
         seen ||= g.sees;
         g.cool -= dt;
+        const arm = g.mounted
+          ? q.riding
+            ? ARM_BOTH
+            : ARM_DOWN
+          : q.riding
+            ? ARM_UP
+            : ARM;
         const near = (more: number) =>
           g.sees &&
           Math.abs(g.y - q.y) < 1.6 &&
-          Math.hypot(q.x - g.x, q.z - g.z) <
-            (g.mounted || q.riding ? ARM_RIDING : ARM) + more;
+          Math.hypot(q.x - g.x, q.z - g.z) < arm + more;
         if (g.lands >= 0) {
           g.lands -= dt;
-          if (g.lands < 0 && near(0.35)) hits++;
+          if (g.lands < 0 && near(ease.slip)) hits++;
         } else if (
           g.cool <= 0 &&
           near(0) &&
-          GUARDS.filter((o) => o.on && o.lands >= 0).length < AT_ONCE
+          GUARDS.filter((o) => o.on && o.lands >= 0).length < ease.most
         ) {
           g.lands = SWING;
-          g.cool = GAP;
+          g.cool = ease.gap;
           g.struck = Date.now();
         }
       });
@@ -379,7 +487,10 @@ export function makeChase(walk: Walk) {
       return d;
     },
     clear() {
-      for (const g of GUARDS) g.on = false;
+      GUARDS.forEach((g, i) => {
+        g.on = false;
+        tell(i, g);
+      });
       next = 2.5;
     },
   };

@@ -12,7 +12,7 @@ const quiet =
 
 function Dialog({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-[rgba(43,33,24,0.45)] p-4">
+    <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[rgba(43,33,24,0.45)] p-4">
       <div
         role="dialog"
         aria-modal="true"

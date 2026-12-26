@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { englishDate, latinDate } from "../economy/calendar";
 import { writeHash } from "../lib/hash";
 import { loafPrice } from "../life/model";
 import { useLife } from "../life/store";
 import { city, getCity, useCity } from "../state/store";
+import { useTouch } from "../walk/input";
 import {
   clockTime,
   FIRST_HOUR,
@@ -16,7 +16,7 @@ import {
 import { card } from "./styles";
 
 /** The time of day: a slider through the daylight hours, and a play button. */
-export default function TimeControl() {
+export default function TimeControl({ menu = false }: { menu?: boolean }) {
   const hour = useCity((s) => s.hour);
   const running = useCity((s) => s.dayRunning);
   const sheet = useCity(
@@ -30,32 +30,27 @@ export default function TimeControl() {
   const trend = useCity((s) => s.economy.trend.wheat);
   const ships = useCity((s) => s.economy.today.ships);
   const landing = useCity((s) => s.landing);
-  // By touch the card folds away under the minimap, clear of the thumbs.
-  const [open, setOpen] = useState(false);
+  const touch = useTouch();
 
   // The landing page has the screen to itself (on a phone it would sit on
   // its buttons).
   if (landing) return null;
+  // On foot by touch it is in the menu (PhoneHud.tsx).
+  if (touch && walking && !menu) return null;
 
   return (
     <div
-      className={`pointer-events-none absolute inset-x-4 bottom-16 flex flex-col items-end gap-1.5 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:w-72 touch:inset-x-auto touch:bottom-auto touch:right-6 touch:top-[15.5rem] touch:w-72 max-sm:touch:right-3 max-sm:touch:top-[8.75rem] short:touch:right-3 short:touch:top-[8.75rem] ${
-        // On phones the info sheet takes the bottom of the screen.
-        sheet ? "max-sm:hidden touch:hidden" : ""
-      }`}
+      className={
+        menu
+          ? "w-full"
+          : `pointer-events-none absolute inset-x-4 bottom-16 flex flex-col items-end gap-1.5 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:w-72 ${
+              // On phones the info sheet takes the bottom of the screen.
+              sheet ? "max-sm:hidden" : ""
+            }`
+      }
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={`${card} pointer-events-auto hidden min-h-9 min-w-[7.375rem] items-center justify-center gap-1.5 rounded-full px-3 text-xs tabular-nums text-[var(--ink)] touch:flex`}
-      >
-        <span className="sr-only">Time and market: </span>
-        <span className="font-semibold">{clockTime(hour)}</span>
-        <span className="text-[var(--ink-soft)]">{partOfDay(hour)}</span>
-      </button>
       <div
-        className={`${card} pointer-events-auto w-full rounded-lg px-3 py-2 ${open ? "" : "touch:hidden"}`}
+        className={`${card} pointer-events-auto w-full rounded-lg px-3 py-2`}
       >
         <div className="flex items-baseline gap-2">
           <span className="font-[family-name:var(--display)] text-xs tracking-[0.12em] text-[var(--terracotta)]">
@@ -103,7 +98,7 @@ export default function TimeControl() {
             aria-pressed={running}
             aria-label={running ? "Stop the day" : "Let the day pass"}
             title={running ? "Stop the day" : "Let the day pass"}
-            className="flex size-6 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[var(--ink)] hover:border-[var(--terracotta)] hover:text-[var(--terracotta)]"
+            className="flex size-6 shrink-0 touch:size-11 items-center justify-center rounded-full border border-[var(--line)] text-[var(--ink)] hover:border-[var(--terracotta)] hover:text-[var(--terracotta)]"
           >
             <svg viewBox="0 0 12 12" className="size-2.5" aria-hidden="true">
               {running ? (
@@ -126,7 +121,7 @@ export default function TimeControl() {
             }}
             aria-label="Time of day"
             aria-valuetext={`${romanHourName(hour)}, ${clockTime(hour)}`}
-            className="h-1 w-full cursor-pointer accent-[var(--terracotta)]"
+            className="h-1 w-full touch:h-8 cursor-pointer accent-[var(--terracotta)]"
           />
         </div>
       </div>

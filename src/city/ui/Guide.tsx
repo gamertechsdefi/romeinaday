@@ -14,14 +14,16 @@ import { prayerAt, roomIn } from "../homes/plan";
 import { homeNow, showHome } from "../homes/state";
 import { objective } from "../life/objective";
 import { getLife, useLife } from "../life/store";
-import { playNow, usePlay } from "../play/state";
+import { playNow } from "../play/state";
 import { HORSE } from "../ride/horse";
 import { city, getCity, useCity } from "../state/store";
 import { atStart, swims } from "../swim/place";
 import { STROKE } from "../swim/stroke";
+import { byTouch, useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import { guide, type Tip, useGuide } from "../xeus/guide";
 import { nextSight } from "./goal";
+import Line from "./Line";
 import { landmarkNear } from "./mapData";
 import { card, chip } from "./styles";
 
@@ -56,7 +58,7 @@ export function AskXeus({ className = "" }: { className?: string }) {
       onClick={() => guide.ask(!open)}
       className={`${className} pointer-events-auto rounded-full transition-transform hover:scale-110 active:scale-95`}
     >
-      <Portrait className="size-12" />
+      <Portrait className="size-12 touch:size-11" />
     </button>
   );
 }
@@ -136,7 +138,7 @@ const home = (): Answer => {
   };
 };
 const flight = (): Answer => ({
-  text: "Beside the museum, tied to its stage. It is fourteen centuries early, but I like the view. Climb in and hold Space to rise, Shift to come down, and steer as you walk. Set it down gently anywhere dry, or let it take you back.",
+  text: `Beside the museum, tied to its stage. It is fourteen centuries early, but I like the view. Climb in and hold ${byTouch() ? "UP to rise, DOWN" : "Space to rise, Shift"} to come down, and steer as you walk. Set it down gently anywhere dry, or let it take you back.`,
   deeds: take("Take me to the balloon", "balloon"),
 });
 const worship = (): Answer => ({
@@ -185,14 +187,16 @@ function law(): Answer {
 function horses(): Answer {
   return {
     text: HORSE.has
-      ? "You have one. Press H to call it, to mount and to get down. On a phone, use the button marked HORSE."
+      ? byTouch()
+        ? "You have one. The button with the horse on it calls it, mounts, and gets you down."
+        : "You have one. Press H to call it, to mount and to get down."
       : "Ask at a stable: they are marked on your map. Horses tied at a rail belong to somebody, and taking one will bring the watch.",
     deeds: [{ label: "Open the map", run: () => city.openMap(true) }],
   };
 }
 
 const swimming = (): Answer => ({
-  text: "In my river, whenever you like: walk in until it carries you. Hold Shift, or press FAST, for the quick stroke, but it costs breath, and whoever spends it all goes home last. My race is over the Tiber and back from the Campus Martius. The first three win silver.",
+  text: `In my river, whenever you like: walk in until it carries you. ${byTouch() ? "Press FAST" : "Hold Shift"} for the quick stroke, but it costs breath, and whoever spends it all goes home last. My race is over the Tiber and back from the Campus Martius. The first three win silver.`,
   deeds: free()
     ? [{ label: "Take me to the race", run: () => goTo("swimming") }]
     : [],
@@ -303,7 +307,11 @@ function Audience() {
 /* ------------------------------------------------- what he says unasked */
 
 /** The first of these that is so, and has not been said before. */
-const TIPS: (Tip & { when: () => boolean })[] = [
+const TIPS: (Tip & {
+  /** The same for thumbs, where the keys are named. */
+  thumbs?: string;
+  when: () => boolean;
+})[] = [
   {
     id: "wanted",
     text: "That was seen! Get out of my watchmen's sight and stay hidden until the stars fade.",
@@ -312,26 +320,35 @@ const TIPS: (Tip & { when: () => boolean })[] = [
   {
     id: "welcome",
     text: "Ave! Rome is mine to show you. Come and speak with me, or press my face by the map.",
+    thumbs:
+      "Ave! Rome is mine to show you. Press my face by the map to ask me anything.",
     when: () => crimeNow().stars === 0,
   },
   {
     id: "home",
     text: "Your own house! It wants sweeping: stand in the dust and press E. Your table and your bed are here, and R buys what is missing.",
+    thumbs:
+      "Your own house! Stand in the dust and press SWEEP. Your table and your bed are here, and HOME buys what is missing.",
     when: () => roomIn(PLAYER.x, PLAYER.z) === "home" && homeNow().dust > 0,
   },
   {
     id: "balloon",
     text: "Climb in! It rises while you hold Space, and all of Rome will be under you.",
+    thumbs:
+      "Climb in! It rises while you hold UP, and all of Rome will be under you.",
     when: () => balloonNear(),
   },
   {
     id: "aloft",
     text: "Hold Space, or UP, to rise; Shift, or DOWN, to come down. Steer as you walk, and scroll to stand nearer or farther off.",
+    thumbs:
+      "Hold UP to rise and DOWN to come down. Steer as you walk, and pinch to stand nearer or farther off.",
     when: () => PLAYER.aloft > 0,
   },
   {
     id: "worship",
     text: "Peace to this house. Come in as far as you like, and press E to pray.",
+    thumbs: "Peace to this house. Come in as far as you like, and press PRAY.",
     when: () => prayerAt(PLAYER.x, PLAYER.z) !== null,
   },
   {
@@ -392,6 +409,8 @@ const TIPS: (Tip & { when: () => boolean })[] = [
   {
     id: "streets",
     text: "Follow the arrow, top left, to the nearest sight you haven't found yet.",
+    thumbs:
+      "Follow the arrow under the map to the nearest sight you haven't found yet.",
     when: () =>
       !getLife().living &&
       !PLAYER.aloft &&
@@ -406,14 +425,8 @@ const SHOWN_MS = 13_000;
 const EVERY_MS = 25_000;
 
 function Remark({ children }: { children: ReactNode }) {
-  // By touch, a race's or a bout's own card and buttons need the room.
-  const sport = usePlay(
-    (s) => s.mode === "drive" || s.mode === "fight" || !!s.drove || !!s.fought,
-  );
   return (
-    <div
-      className={`pointer-events-none absolute right-3 top-[12rem] z-10 w-[19rem] max-w-[calc(100vw-1.5rem)] sm:right-6 sm:top-[17rem] touch:top-[19rem] max-sm:touch:top-[15.5rem] short:touch:right-3 short:touch:top-[11.2rem] short:touch:w-[17rem] ${sport ? "touch:hidden" : ""}`}
-    >
+    <div className="pointer-events-none absolute right-3 top-[12rem] z-10 w-[19rem] max-w-[calc(100vw-1.5rem)] sm:right-6 sm:top-[17rem]">
       <div
         aria-live="polite"
         className={`${card} pointer-events-auto flex animate-[discover_0.6s_ease-out] items-start gap-3 rounded-lg border-[#c8961e]/70 p-3 short:gap-2 short:p-2`}
@@ -451,6 +464,7 @@ export default function Guide() {
   const asleep = useLife((s) => s.asleep);
   const open = useGuide((g) => g.open);
   const tip = useGuide((g) => g.tip);
+  const touch = useTouch();
 
   useEffect(() => {
     if (!ready) return;
@@ -461,7 +475,8 @@ export default function Guide() {
       // Driving or fighting, only what helps with that.
       const { mode } = playNow();
       const own = mode === "drive" || mode === "fight";
-      if (up && own && up.id !== mode) guide.hush();
+      const past = up?.id === "drive" || up?.id === "fight";
+      if (up && (own || past) && up.id !== mode) guide.hush();
       if (talking || up || jailed() || laidLow()) return;
       const next = TIPS.find(
         (x) => !guide.hasSaid(x.id) && (!own || x.id === mode) && x.when(),
@@ -469,18 +484,29 @@ export default function Guide() {
       if (!next || (now - last < EVERY_MS && !own && next.id !== "wanted"))
         return;
       last = now;
-      guide.say({ id: next.id, text: next.text });
+      guide.say({
+        id: next.id,
+        text: (byTouch() && next.thumbs) || next.text,
+      });
     }, 700);
     return () => window.clearInterval(t);
   }, [ready]);
 
   useEffect(() => {
-    if (!tip) return;
+    // By touch its line keeps the time, once it is its turn (Line.tsx).
+    if (!tip || touch) return;
     const t = window.setTimeout(() => guide.hush(), SHOWN_MS);
     return () => window.clearTimeout(t);
-  }, [tip]);
+  }, [tip, touch]);
 
   if (!ready || asleep) return null;
   if (open) return <Audience />;
+  if (touch)
+    return tip ? (
+      <Line key={tip.id} rank="tip" ms={6000} long onDone={() => guide.hush()}>
+        <Portrait className="float-left mr-2 size-8" />
+        {tip.text}
+      </Line>
+    ) : null;
   return tip && !busy ? <Remark>{tip.text}</Remark> : null;
 }

@@ -68,6 +68,48 @@
   font-size: 16px;
 }
 
+/* No double-tap zoom, and no words picked out by a resting thumb. */
+[data-touch] body {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* By touch: a notice drops in, a panel slides up or in from the side, and
+   what the purse gained or lost floats off. */
+@keyframes line-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes coin-change {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  12%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
 /* A sight found: the banner rises and settles. */
 /* A visitor's night: to black, and light again. */
 @keyframes night {
@@ -135,7 +177,9 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-\[discover_0\.6s_ease-out\],
   .animate-\[turn-phone_2\.8s_ease-in-out_infinite\],
-  .animate-\[vital-low_1\.1s_ease-in-out_infinite\] {
+  .animate-\[vital-low_1\.1s_ease-in-out_infinite\],
+  [data-touch] [role="dialog"],
+  [data-line] > * {
     animation: none;
   }
 }

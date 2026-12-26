@@ -27,8 +27,10 @@ import {
 import { FLAG } from "../net/protocol";
 import { dropHorse, herd } from "../ride/herd";
 import { SADDLE } from "../ride/horse";
+import { ABROAD, AFOOT, easeAside } from "../ride/steer";
 import { swims } from "../swim/place";
 import Citizen, { newPose } from "./Citizen";
+import { HORSE_BODY } from "./contact";
 
 /** A line said stays over the speaker's head this long, ms. */
 const SAID_FOR = 6000;
@@ -108,6 +110,7 @@ function Other({ id }: { id: string }) {
 
   useEffect(
     () => () => {
+      ABROAD.delete(id);
       dropHorse(id);
       FLEET.delete(id);
       SKY.delete(id);
@@ -123,12 +126,34 @@ function Other({ id }: { id: string }) {
     // Everyone is at home in the same house: nobody is in another's.
     if (!s || isAsleep(s) || inHome(s.x, s.z)) {
       g.visible = false;
+      ABROAD.delete(id);
       dropHorse(id);
       FLEET.delete(id);
       SKY.delete(id);
       return;
     }
     g.visible = true;
+    // Round the carts; and seen by whoever else is in the street.
+    const street =
+      !swims(s.y) && (s.flags & (FLAG.airborne | FLAG.sitting)) === 0;
+    const mounted = (s.flags & FLAG.riding) !== 0;
+    const { aside } = rr;
+    const { x, z } = aside;
+    easeAside({ ...s, x: s.x - x, z: s.z - z }, mounted, street, aside, dt);
+    s.x += aside.x - x;
+    s.z += aside.z - z;
+    if (street)
+      ABROAD.set(id, {
+        x: s.x,
+        z: s.z,
+        yaw: s.yaw,
+        pace: s.speed,
+        turn: 0,
+        fore: mounted ? HORSE_BODY.fore : 0,
+        aft: mounted ? HORSE_BODY.aft : 0,
+        r: mounted ? HORSE_BODY.r : AFOOT.r,
+      });
+    else ABROAD.delete(id);
     g.position.set(s.x, s.y, s.z);
     g.rotation.y = s.yaw;
     const p = pose.current;

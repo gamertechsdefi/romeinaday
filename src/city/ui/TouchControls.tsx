@@ -3,7 +3,6 @@
 import {
   type MouseEvent,
   type PointerEvent,
-  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -16,14 +15,24 @@ import { usePlay } from "../play/state";
 import { type HorseState, useHorse } from "../ride/horse";
 import { useCity } from "../state/store";
 import { useSwim } from "../swim/state";
-import { INPUT, releasePad, setTouch } from "../walk/input";
+import { buzz, INPUT, releasePad, setTouch } from "../walk/input";
 import { useGuide } from "../xeus/guide";
+import { deedOf } from "./deeds";
 import { useArmed } from "./Hints";
+import Sign, { type SignId } from "./Signs";
 
 /** A thumb resting this near the middle of the pad (of its radius) stands still. */
 const DEAD = 0.2;
 /** How far the knob slides from the middle, as a share of the pad's radius. */
 const REACH = 0.55;
+/** A button that has just changed what it does takes no press for so long, ms:
+ * the thumb was on its way to the old one. */
+const CHANGED_MS = 280;
+/** Bread is offered on a button from here down, of 100. */
+const HUNGRY = 45;
+const HURT = 60;
+/** The walker's words to someone in a seat. */
+const SEATED = "Move to stand up";
 
 /**
  * Touch play is on from the start where a finger is the main pointer, and
@@ -40,22 +49,21 @@ function useTouchMode() {
   }, []);
 }
 
-/** Press an arrow, or slide the thumb any way between them, to walk. */
-function Pad() {
+/**
+ * The stick: it stands where the thumb comes down, anywhere in the bottom
+ * left of the screen, and goes back to its corner when let go.
+ */
+function Stick() {
+  const base = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
   const finger = useRef<number | null>(null);
+  /** Its middle, and its radius, while a thumb is on it. */
+  const at = useRef({ x: 0, y: 0, r: 1 });
   useEffect(() => releasePad, []);
 
-  const show = (x: number, y: number) => {
-    const k = knob.current;
-    if (!k) return;
-    k.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
-  };
-  const steer = (e: PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const radius = r.width / 2;
-    let x = (e.clientX - r.left - radius) / radius;
-    let y = (e.clientY - r.top - radius) / radius;
+  const steer = (e: PointerEvent) => {
+    let x = (e.clientX - at.current.x) / at.current.r;
+    let y = (e.clientY - at.current.y) / at.current.r;
     const far = Math.hypot(x, y);
     if (far > 1) {
       x /= far;
@@ -64,25 +72,40 @@ function Pad() {
     const still = far < DEAD;
     INPUT.x = still ? 0 : x;
     INPUT.y = still ? 0 : -y;
-    // The knob is as wide as the pad's radius times 0.8.
-    show((x * REACH) / 0.8, (y * REACH) / 0.8);
+    // The knob is as wide as the stick's radius times 0.8.
+    if (knob.current)
+      knob.current.style.transform = `translate(${((x * REACH) / 0.8) * 100}%, ${((y * REACH) / 0.8) * 100}%)`;
   };
-  const release = (e: PointerEvent<HTMLDivElement>) => {
+  const release = (e: PointerEvent) => {
     if (e.pointerId !== finger.current) return;
     finger.current = null;
     releasePad();
-    show(0, 0);
+    if (knob.current) knob.current.style.transform = "";
+    if (base.current) {
+      base.current.style.transform = "";
+      base.current.style.opacity = "";
+    }
   };
 
   return (
     <div
       role="application"
-      aria-label="Walk: press an arrow or slide your thumb"
-      className="pointer-events-auto relative size-36 touch-none rounded-full border-2 border-[var(--card)]/70 bg-[rgba(43,33,24,0.42)] shadow-[0_3px_16px_rgba(43,33,24,0.35)] backdrop-blur-sm short:size-32"
+      aria-label="Walk: slide your thumb"
+      className="pointer-events-auto absolute bottom-0 left-0 h-60 w-1/2 touch-none select-none [-webkit-touch-callout:none] short:h-52 short:w-2/5"
       onPointerDown={(e) => {
-        if (finger.current !== null) return;
+        const b = base.current;
+        if (finger.current !== null || !b) return;
         finger.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
+        const zone = e.currentTarget.getBoundingClientRect();
+        const r = b.getBoundingClientRect();
+        const half = r.width / 2;
+        // Under the thumb, but whole on the screen.
+        const x = Math.max(e.clientX, zone.left + half);
+        const y = Math.min(e.clientY, zone.bottom - half);
+        at.current = { x, y, r: half };
+        b.style.transform = `translate(${x - r.left - half}px, ${y - r.top - half}px)`;
+        b.style.opacity = "1";
         steer(e);
       }}
       onPointerMove={(e) => {
@@ -90,74 +113,174 @@ function Pad() {
       }}
       onLostPointerCapture={release}
     >
-      <svg
-        viewBox="0 0 100 100"
-        className="absolute inset-0 text-[var(--card)]"
-        aria-hidden="true"
-      >
-        {[0, 90, 180, 270].map((a) => (
-          <path
-            key={a}
-            d="M50 7 L58 18 L42 18 Z"
-            transform={`rotate(${a} 50 50)`}
-            fill="currentColor"
-          />
-        ))}
-      </svg>
       <div
-        ref={knob}
-        className="absolute left-[30%] top-[30%] size-[40%] rounded-full border border-[var(--line)] bg-[var(--card)]/95 shadow-[0_2px_8px_rgba(43,33,24,0.45)]"
-      />
+        ref={base}
+        className="absolute bottom-5 left-5 size-32 max-[379px]:size-28 rounded-full border-2 border-[var(--card)]/60 bg-[rgba(43,33,24,0.35)] text-[var(--card)] opacity-65 short:bottom-4 short:size-28"
+      >
+        <svg
+          viewBox="0 0 100 100"
+          className="absolute inset-0"
+          aria-hidden="true"
+        >
+          {[0, 90, 180, 270].map((a) => (
+            <path
+              key={a}
+              d="M50 7 L56 15 L44 15 Z"
+              transform={`rotate(${a} 50 50)`}
+              fill="currentColor"
+            />
+          ))}
+        </svg>
+        <div
+          ref={knob}
+          className="absolute left-[30%] top-[30%] size-[40%] rounded-full bg-[var(--card)]/90 shadow-[0_2px_8px_rgba(43,33,24,0.45)]"
+        />
+      </div>
     </div>
   );
 }
 
-const round =
-  "pointer-events-auto flex touch-none flex-col items-center justify-center rounded-full border-2 font-[family-name:var(--display)] text-[0.62rem] font-bold tracking-[0.08em] shadow-[0_3px_12px_rgba(43,33,24,0.35)] backdrop-blur-sm transition-transform active:scale-95";
-const plain =
-  "border-[var(--card)]/70 bg-[rgba(43,33,24,0.55)] text-[var(--card)]";
-
-/** The pad on the left, and whatever there is to press on the right. */
-function Controls({ children }: { children: ReactNode }) {
-  return (
-    <div className="pointer-events-none absolute inset-x-5 bottom-6 hidden select-none items-end justify-between [-webkit-touch-callout:none] touch:flex short:bottom-4">
-      <Pad />
-      <div className="relative flex items-end gap-3">{children}</div>
-    </div>
-  );
-}
-
-/** Pressed for as long as the finger is down. */
-const hold = (set: (on: boolean) => void) => ({
-  onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    set(true);
-  },
-  onLostPointerCapture: () => set(false),
-});
-
-/**
- * At the touch, not on a click: with a thumb already on the pad, the browser
- * makes no clicks of what a second finger does. (A click with no pointer is a
- * screen reader's.)
- */
-const tap = (act: () => void) => ({
-  onPointerDown: act,
-  onClick: (e: MouseEvent<HTMLButtonElement>) => {
-    if (e.detail === 0) act();
-  },
-});
-
-const HORSE_DOES: Partial<Record<HorseState, string>> = {
-  riding: "get down",
-  near: "get on",
-  away: "call",
+/** What a button does just now. */
+type Does = {
+  /** Told apart by this: a new one is a new thing to press. */
+  id: string;
+  word: string;
+  sub?: string;
+  sign: SignId;
+  label: string;
+  tone?: "plain" | "go" | "bad" | "blue";
+  act?: () => void;
+  /** Pressed for as long as the finger is down. */
+  hold?: (on: boolean) => void;
+  /** For one that stays on. */
+  on?: boolean;
+  /** Nothing to do it to. */
+  idle?: boolean;
 };
 
+const TONES = {
+  plain: "border-[var(--card)]/60 bg-[rgba(38,28,20,0.62)]",
+  go: "border-[var(--card)] bg-[rgba(181,83,44,0.92)]",
+  bad: "border-[var(--card)] bg-[rgba(142,47,37,0.92)]",
+  blue: "border-[var(--card)] bg-[rgba(47,84,112,0.92)]",
+};
+/** The places, fanned about the right thumb: they never move. */
+const PLACES = {
+  big: "bottom-0 right-0 size-[4.75rem]",
+  second: "bottom-0 right-[5.5rem] size-[3.75rem]",
+  upper: "bottom-[5.5rem] right-0 size-[3.75rem]",
+  upper2: "bottom-[4.5rem] right-[4.5rem] size-[3.75rem]",
+  side: "bottom-0 right-[10rem] size-[3.25rem]",
+};
+
+function Slot({
+  place,
+  does,
+}: {
+  place: keyof typeof PLACES;
+  does: Does | null | undefined;
+}) {
+  const since = useRef(0);
+  const id = does?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: timed from each change of what it does
+  useEffect(() => {
+    since.current = performance.now();
+  }, [id]);
+  const holding = does?.hold;
+  // Taken away from under the finger: it is up.
+  const held = useRef<Does["hold"]>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: let go at each change of what it does
+  useEffect(
+    () => () => {
+      held.current?.(false);
+      held.current = undefined;
+    },
+    [id],
+  );
+  if (!does) return null;
+  const press = () => {
+    if (does.idle || performance.now() - since.current < CHANGED_MS) return;
+    buzz();
+    does.act?.();
+  };
+  const small = place === "side";
+  return (
+    <button
+      type="button"
+      aria-label={does.label}
+      aria-pressed={does.on}
+      aria-disabled={does.idle}
+      className={`pointer-events-auto absolute flex touch-none select-none flex-col items-center justify-center rounded-full border-2 text-[var(--card)] shadow-[0_2px_10px_rgba(20,14,8,0.35)] transition-transform active:scale-90 ${PLACES[place]} ${TONES[does.on ? "go" : (does.tone ?? "plain")]} ${does.idle ? "opacity-45" : ""}`}
+      // At the touch, not on a click: with a thumb already on the stick, the
+      // browser makes no clicks of what a second finger does.
+      onPointerDown={(e) => {
+        if (!holding) return press();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        buzz();
+        held.current = holding;
+        holding(true);
+      }}
+      onLostPointerCapture={() => {
+        held.current?.(false);
+        held.current = undefined;
+      }}
+      // A click with no pointer is a screen reader's.
+      onClick={(e: MouseEvent<HTMLButtonElement>) => {
+        if (e.detail === 0 && !holding) press();
+      }}
+    >
+      <Sign
+        id={does.sign}
+        className={
+          place === "big" ? "size-7" : small ? "size-5" : "size-[1.4rem]"
+        }
+      />
+      <span
+        className={`font-bold leading-none tracking-[0.03em] ${place === "big" ? "text-[0.7rem]" : "text-[0.58rem]"}`}
+      >
+        {does.word}
+      </span>
+      {does.sub && (
+        <span className="mt-0.5 max-w-[76%] truncate text-[0.56rem] leading-none opacity-90">
+          {does.sub}
+        </span>
+      )}
+    </button>
+  );
+}
+
+const HORSE_DOES: Partial<Record<HorseState, string>> = {
+  riding: "GET OFF",
+  near: "RIDE",
+  away: "CALL",
+};
+
+/** E or R, as whatever it would do here. */
+function promptDoes(hint: string | null): Does | null {
+  const d = deedOf(hint);
+  if (!d) return null;
+  return {
+    id: d.text,
+    word: d.word,
+    sub: d.sub,
+    sign: d.sign,
+    label: d.text,
+    tone: d.bad ? "bad" : d.key === "E" ? "go" : "plain",
+    act: () => {
+      if (d.key === "E") INPUT.use = true;
+      else INPUT.alt = true;
+    },
+  };
+}
+
+type Pad = Partial<Record<keyof typeof PLACES, Does | null>>;
+
 /**
- * Playing with thumbs: a pad to walk on the left, run, jump and eat on the
- * right. Dragging anywhere else looks around, and a pinch zooms. Hidden by
- * CSS unless the page is played by touch.
+ * Playing with thumbs: a stick on the left, and on the right a few buttons
+ * that keep their places and change what they do, as in a football game: one
+ * set for the street, one for trouble, and one for each thing to play at.
+ * Dragging anywhere else looks around, and a pinch zooms. Hidden by CSS
+ * unless the page is played by touch.
  */
 export default function TouchControls() {
   useTouchMode();
@@ -166,191 +289,232 @@ export default function TouchControls() {
   const sheet = useCity(
     (s) => s.selected !== null || s.person !== null || s.economyOpen,
   );
+  const hint = useCity((s) => s.walkHint);
+  const alt = useCity((s) => s.walkAlt);
   const bread = useLife((s) => (s.living && s.life ? s.life.bread : 0));
-  const horse = HORSE_DOES[useHorse()];
+  const hungry = useLife((s) => (s.life?.hunger ?? 100) < HUNGRY);
+  const hurt = useCrime((s) => s.health < HURT);
+  const horse = useHorse();
   const steal = useCrime((s) => s.mark);
   const foe = useCrime((s) => s.foe);
+  const danger = useCrime((s) => s.hostile || s.fight !== null);
   const armed = useArmed();
   const [hurry, setHurry] = useState(INPUT.hurry);
   const [dash, setDash] = useState(INPUT.dash);
+  // Which set they asked for, until trouble starts or ends.
+  const [asked, setAsked] = useState<{ in: boolean; rough: boolean } | null>(
+    null,
+  );
   const wet = useSwim((s) => s.wet);
   const talking = useGuide((g) => g.open);
   const mode = usePlay((s) => s.mode);
   const afloat = usePlay((s) => s.afloat);
   const aloft = usePlay((s) => s.aloft);
   const indoors = useHomePanel();
-  const water = wet || afloat;
-  const running = water ? dash : hurry;
   if (!ready || sheet || talking || mode === "table" || indoors) return null;
 
-  if (aloft)
-    return (
-      <Controls>
-        <div className="flex flex-col gap-3 short:flex-row-reverse">
-          {([1, -1] as const).map((way) => (
-            <button
-              key={way}
-              type="button"
-              aria-label={
-                way > 0 ? "Rise: keep it pressed" : "Come down: keep it pressed"
-              }
-              className={`${round} size-20 border-[var(--card)] text-sm text-[var(--card)] ${way > 0 ? "bg-[rgba(181,83,44,0.92)]" : "bg-[rgba(47,84,112,0.92)]"}`}
-              {...hold((on) => {
-                INPUT.lift = on ? way : 0;
-              })}
-            >
-              {way > 0 ? "UP" : "DOWN"}
-              <span className="font-sans text-[0.6rem] font-normal opacity-85">
-                {way > 0 ? "burner" : "vent"}
-              </span>
-            </button>
-          ))}
-        </div>
-      </Controls>
-    );
+  const water = wet || afloat;
+  const here = promptDoes(hint);
+  const other = promptDoes(alt);
+  // Taking back what was stolen is no crime: it needs no change of set.
+  const mine = !!steal?.startsWith("Take");
+  const able = !aloft && mode === null && !water && horse !== "riding";
+  const rough = able && (asked && asked.in === danger ? asked.rough : danger);
+  const swap = able && (rough || danger || !!foe || (!!steal && !mine));
 
-  if (mode === "drive")
-    return (
-      <Controls>
-        <button
-          type="button"
-          aria-label="Whip the horses on: keep it pressed"
-          className={`${round} size-24 border-[var(--card)] bg-[rgba(60,20,16,0.85)] text-base text-[var(--card)] short:size-20`}
-          {...hold((on) => {
-            INPUT.run = on;
-          })}
-        >
-          WHIP
-          <span className="font-sans text-[0.62rem] font-normal opacity-85">
-            keep pressed
-          </span>
-        </button>
-      </Controls>
-    );
-  if (mode === "fight")
-    return (
-      <Controls>
-        <button
-          type="button"
-          aria-label="Raise your shield"
-          className={`${round} size-20 border-[var(--card)] bg-[rgba(47,84,112,0.92)] text-xs text-[var(--card)]`}
-          {...tap(() => {
-            DUEL.guard = true;
-          })}
-        >
-          SHIELD
-        </button>
-        <button
-          type="button"
-          aria-label="Strike"
-          className={`${round} mb-6 size-20 border-[var(--card)] bg-[rgba(142,47,37,0.92)] text-xs text-[var(--card)]`}
-          {...tap(() => {
-            DUEL.strike = true;
-          })}
-        >
-          STRIKE
-        </button>
-      </Controls>
-    );
+  const jump: Does = {
+    id: "jump",
+    word: "JUMP",
+    sign: "jump",
+    label: "Jump",
+    act: () => {
+      INPUT.jump = true;
+    },
+  };
+  const haste: Does = water
+    ? {
+        id: "fast",
+        word: "FAST",
+        sign: "run",
+        label: "Go fast: it costs breath",
+        on: dash,
+        act: () => {
+          INPUT.dash = !dash;
+          setDash(!dash);
+        },
+      }
+    : {
+        id: "run",
+        word: "RUN",
+        sign: "run",
+        label: "Run",
+        on: hurry,
+        act: () => {
+          INPUT.hurry = !hurry;
+          setHurry(!hurry);
+        },
+      };
+  const eat: Does | null =
+    bread > 0 && (hungry || hurt)
+      ? {
+          id: "eat",
+          word: "EAT",
+          sub: `${bread} left`,
+          sign: "loaf",
+          label: `Eat a loaf: ${bread} left`,
+          tone: "go",
+          act: () => lifeActions.act({ type: "eat" }),
+        }
+      : null;
+  const ride: Does | null =
+    HORSE_DOES[horse] && here?.sign !== "horse"
+      ? {
+          id: `horse ${horse}`,
+          word: HORSE_DOES[horse] as string,
+          sign: "horse",
+          label: `Your horse: ${HORSE_DOES[horse]?.toLowerCase()}`,
+          act: () => {
+            INPUT.horse = true;
+          },
+        }
+      : null;
+  const theft: Does | null = steal
+    ? {
+        id: steal,
+        word: mine ? "TAKE" : steal.startsWith("Rob") ? "ROB" : "STEAL",
+        sub: mine
+          ? "it back"
+          : steal.startsWith("Rob")
+            ? steal.slice(4)
+            : undefined,
+        sign: "hand",
+        label: steal,
+        tone: "bad",
+        act: () => {
+          CRIME.press = true;
+        },
+      }
+    : null;
+
+  let pad: Pad;
+  if (aloft) {
+    const lift = (way: 1 | -1) => (on: boolean) => {
+      INPUT.lift = on ? way : 0;
+    };
+    pad = {
+      big: {
+        id: "up",
+        word: "UP",
+        sign: "up",
+        label: "Rise: keep it pressed",
+        tone: "go",
+        hold: lift(1),
+      },
+      second: {
+        id: "down",
+        word: "DOWN",
+        sign: "down",
+        label: "Come down: keep it pressed",
+        tone: "blue",
+        hold: lift(-1),
+      },
+      upper: here,
+      upper2: other,
+    };
+  } else if (mode === "drive")
+    pad = {
+      big: {
+        id: "whip",
+        word: "WHIP",
+        sign: "whip",
+        label: "Whip the horses on: keep it pressed",
+        tone: "bad",
+        hold: (on) => {
+          INPUT.run = on;
+        },
+      },
+      upper2: other,
+    };
+  else if (mode === "fight")
+    pad = {
+      big: {
+        id: "strike",
+        word: "STRIKE",
+        sign: "sword",
+        label: "Strike",
+        tone: "bad",
+        act: () => {
+          DUEL.strike = true;
+        },
+      },
+      second: {
+        id: "shield",
+        word: "SHIELD",
+        sign: "shield",
+        label: "Raise your shield",
+        tone: "blue",
+        act: () => {
+          DUEL.guard = true;
+        },
+      },
+      upper2: other,
+    };
+  // In a seat: moving stands them up again.
+  else if (hint === SEATED) pad = { upper2: other };
+  else if (water) pad = { big: haste, upper: here, upper2: other, side: eat };
+  else if (rough)
+    pad = {
+      big: {
+        id: "hit",
+        word: armed ? "STRIKE" : "PUNCH",
+        sub: foe ?? undefined,
+        sign: armed ? "sword" : "fist",
+        label: `${armed ? "Strike" : "Punch"} ${foe ?? ""}`,
+        tone: "bad",
+        idle: !foe,
+        act: () => {
+          CRIME.hit = true;
+        },
+      },
+      second: haste,
+      upper: theft ?? here,
+      upper2: jump,
+      side: (theft && here) ?? eat ?? ride,
+    };
+  else
+    pad = {
+      big: jump,
+      second: haste,
+      upper: here,
+      upper2: other ?? (eat && ride ? eat : null),
+      side: mine ? theft : (ride ?? eat),
+    };
 
   return (
-    <Controls>
-      {foe && (
-        <button
-          type="button"
-          aria-label={`${armed ? "Strike" : "Punch"} ${foe}`}
-          className={`${round} absolute bottom-full right-[5.25rem] mb-[6rem] size-[4.5rem] border-[var(--card)] bg-[rgba(60,20,16,0.9)] text-[var(--card)] short:bottom-0 short:right-full short:mb-0 short:mr-[9rem] short:size-14`}
-          {...tap(() => {
-            CRIME.hit = true;
-          })}
-        >
-          {armed ? "STRIKE" : "PUNCH"}
-          <span className="max-w-[3.6rem] truncate short:max-w-[2.7rem] font-sans text-[0.6rem] font-normal opacity-90">
-            {foe}
-          </span>
-        </button>
-      )}
-      {steal && (
-        <button
-          type="button"
-          aria-label={steal}
-          className={`${round} absolute bottom-full right-[5.25rem] mb-3 size-[4.5rem] border-[var(--card)] bg-[rgba(142,47,37,0.85)] text-[var(--card)] short:bottom-0 short:right-full short:mb-0 short:mr-[4.75rem] short:size-14`}
-          {...tap(() => {
-            CRIME.press = true;
-          })}
-        >
-          {steal.startsWith("Take")
-            ? "TAKE"
-            : steal.startsWith("Rob")
-              ? "ROB"
-              : "STEAL"}
-          <span className="max-w-[3.6rem] truncate short:max-w-[2.7rem] font-sans text-[0.6rem] font-normal opacity-90">
-            {steal.startsWith("Take")
-              ? "it back"
-              : steal.startsWith("Rob")
-                ? steal.slice(4)
-                : "a purse"}
-          </span>
-        </button>
-      )}
-      {horse && (
-        <button
-          type="button"
-          className={`${round} ${plain} absolute bottom-full right-0 mb-3 size-[4.5rem] short:bottom-0 short:right-full short:mb-0 short:mr-3 short:size-14`}
-          {...tap(() => {
-            INPUT.horse = true;
-          })}
-        >
-          HORSE
-          <span className="font-sans text-[0.6rem] font-normal opacity-80">
-            {horse}
-          </span>
-        </button>
-      )}
-      {bread > 0 && (
-        <button
-          type="button"
-          className={`${round} ${plain} size-14`}
-          {...tap(() => lifeActions.act({ type: "eat" }))}
-        >
-          EAT
-          <span className="font-sans text-[0.6rem] font-normal opacity-80">
-            {bread} left
-          </span>
-        </button>
-      )}
-      <button
-        type="button"
-        aria-pressed={running}
-        className={`${round} size-14 ${
-          running
-            ? "border-[var(--card)] bg-[var(--terracotta)] text-[var(--card)]"
-            : plain
-        }`}
-        {...tap(() => {
-          if (water) {
-            INPUT.dash = !dash;
-            setDash(!dash);
-          } else {
-            INPUT.hurry = !hurry;
-            setHurry(!hurry);
-          }
-        })}
-      >
-        {water ? "FAST" : "RUN"}
-        <span className="font-sans text-[0.6rem] font-normal opacity-80">
-          {running ? "on" : "off"}
-        </span>
-      </button>
-      <button
-        type="button"
-        className={`${round} ${plain} size-[4.5rem] text-[0.7rem] ${water ? "invisible" : ""}`}
-        {...tap(() => {
-          INPUT.jump = true;
-        })}
-      >
-        JUMP
-      </button>
-    </Controls>
+    <div className="hidden touch:block">
+      <Stick />
+      <div className="pointer-events-none absolute bottom-5 right-4 select-none [-webkit-touch-callout:none] max-[379px]:[zoom:0.88] short:bottom-4">
+        {(Object.keys(PLACES) as (keyof typeof PLACES)[]).map((k) => (
+          <Slot key={k} place={k} does={pad[k]} />
+        ))}
+        {swap && (
+          <button
+            type="button"
+            aria-label={rough ? "Back to the street buttons" : "Fight or steal"}
+            aria-pressed={rough}
+            onPointerDown={() => {
+              buzz();
+              setAsked({ in: danger, rough: !rough });
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) setAsked({ in: danger, rough: !rough });
+            }}
+            className={`pointer-events-auto absolute bottom-[9.75rem] right-2 flex size-11 touch-none items-center justify-center rounded-full border-2 text-[var(--card)] active:scale-90 ${rough ? TONES.bad : TONES.plain}`}
+          >
+            <Sign id="swap" className="size-5" />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

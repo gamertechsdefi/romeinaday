@@ -69,7 +69,7 @@ export default function Landing() {
   return (
     <>
       {/* A wash over the room behind, so the words read; it lets clicks through. */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[rgba(43,33,24,0.72)] via-[rgba(43,33,24,0.35)] to-transparent max-sm:bg-gradient-to-t" />
+      <div className="pointer-events-none fixed inset-0 bg-gradient-to-r from-[rgba(43,33,24,0.72)] via-[rgba(43,33,24,0.35)] to-transparent max-sm:bg-gradient-to-t" />
       <section
         aria-labelledby="landing-title"
         className="pointer-events-auto absolute inset-x-4 bottom-4 flex max-h-[82dvh] flex-col sm:inset-x-auto sm:bottom-auto sm:left-12 sm:top-1/2 sm:w-[26rem] sm:-translate-y-1/2 short:left-4 short:max-h-[calc(100dvh-1.5rem)] short:w-[29rem]"

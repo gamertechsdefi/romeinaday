@@ -38,7 +38,8 @@ export default function Overlay({ compassRef }: Props) {
   );
   const walking = useCity((s) => s.walking);
   return (
-    <>
+    // Within the notch, the rounded corners and the home bar.
+    <div className="pointer-events-none absolute bottom-[env(safe-area-inset-bottom)] left-[env(safe-area-inset-left)] right-[env(safe-area-inset-right)] top-[env(safe-area-inset-top)]">
       {/* From the sky, a compass; on foot the minimap shows north. */}
       <div
         className={`${card} pointer-events-none absolute right-4 top-4 ${walking ? "hidden" : "flex"} size-16 items-center justify-center rounded-full sm:right-6 sm:top-6`}
@@ -99,6 +100,6 @@ export default function Overlay({ compassRef }: Props) {
           zoom
         </span>
       </footer>
-    </>
+    </div>
   );
 }
