@@ -28,6 +28,13 @@ const REACH = 0.55;
 /** A button that has just changed what it does takes no press for so long, ms:
  * the thumb was on its way to the old one. */
 const CHANGED_MS = 280;
+/** Somebody has to be in reach for so long before the buttons turn to them, and
+ * gone for so long before they turn back, ms: not at everyone one runs past. */
+const NEAR_MS = 250;
+const GONE_MS = 900;
+/** Offered all the time one is somewhere: never on the big button, where a
+ * thumb that wants to jump would press it. */
+const STANDING = new Set(["LEAVE", "RETURN", "HOME", "GET OFF"]);
 /** Bread is offered on a button from here down, of 100. */
 const HUNGRY = 45;
 const HURT = 60;
@@ -216,6 +223,9 @@ function Slot({
       // browser makes no clicks of what a second finger does.
       onPointerDown={(e) => {
         if (!holding) return press();
+        // Nobody is struck by a thumb that was on its way to jump.
+        if (does.id === "hit" && performance.now() - since.current < CHANGED_MS)
+          return;
         e.currentTarget.setPointerCapture(e.pointerId);
         buzz();
         held.current = holding;
@@ -274,12 +284,27 @@ function promptDoes(hint: string | null): Does | null {
   };
 }
 
+/** `on`, once it has been so for a moment. */
+function useSettled(on: boolean) {
+  const [settled, setSettled] = useState(on);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(on), on ? NEAR_MS : GONE_MS);
+    return () => window.clearTimeout(t);
+  }, [on]);
+  return settled;
+}
+
+/** What the big button may turn to. */
+const chief = (d: Does | null) => (d && !STANDING.has(d.word) ? d : null);
+
 type Pad = Partial<Record<keyof typeof PLACES, Does | null>>;
 
 /**
  * Playing with thumbs: a stick on the left, and on the right a few buttons
  * that keep their places and change what they do, as in a football game: one
- * set for the street, one for trouble, and one for each thing to play at.
+ * set for the street, one for people, and one for each thing to play at. They
+ * turn by themselves: beside a horse, a shop or a seat the big one is what can
+ * be done there, and beside a passer-by the set is for fighting and stealing.
  * Dragging anywhere else looks around, and a pinch zooms. Hidden by CSS
  * unless the page is played by touch.
  */
@@ -302,10 +327,16 @@ export default function TouchControls() {
   const armed = useArmed();
   const [hurry, setHurry] = useState(INPUT.hurry);
   const [dash, setDash] = useState(INPUT.dash);
-  // Which set they asked for, until trouble starts or ends.
-  const [asked, setAsked] = useState<{ in: boolean; rough: boolean } | null>(
+  // Taking back what was stolen is no crime: it needs no change of set.
+  const mine = !!steal?.startsWith("Take");
+  const near = useSettled(!!foe || (!!steal && !mine));
+  const about = danger ? "danger" : near ? "near" : "nobody";
+  // Which set they asked for, until that changes.
+  const [asked, setAsked] = useState<{ in: string; rough: boolean } | null>(
     null,
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: forgotten at each change of who is about
+  useEffect(() => setAsked(null), [about]);
   const wet = useSwim((s) => s.wet);
   const talking = useGuide((g) => g.open);
   const mode = usePlay((s) => s.mode);
@@ -317,11 +348,7 @@ export default function TouchControls() {
   const water = wet || afloat;
   const here = promptDoes(hint);
   const other = promptDoes(alt);
-  // Taking back what was stolen is no crime: it needs no change of set.
-  const mine = !!steal?.startsWith("Take");
   const able = !aloft && mode === null && !water;
-  const rough = able && (asked && asked.in === danger ? asked.rough : danger);
-  const swap = able && (rough || danger || !!foe || (!!steal && !mine));
 
   const jump: Does = {
     id: "jump",
@@ -396,6 +423,17 @@ export default function TouchControls() {
         },
       }
     : null;
+
+  // What there is to do just here comes first, but for a fight.
+  const lead =
+    (mine ? theft : null) ??
+    chief(here) ??
+    chief(other) ??
+    (horse === "near" ? ride : null);
+  const rough =
+    able &&
+    (asked?.in === about ? asked.rough : danger || (near && lead === null));
+  const swap = able && (rough || about !== "nobody");
 
   // The same in the street and on the sand.
   const blow = (sub?: string): Does => ({
@@ -501,7 +539,10 @@ export default function TouchControls() {
       upper: here,
       upper2: other,
     };
-  else if (water) pad = { big: haste, upper: here, upper2: other, side: eat };
+  else if (water)
+    pad = here
+      ? { big: here, upper: haste, upper2: other, side: eat }
+      : { big: haste, upper2: other, side: eat };
   else if (rough)
     pad = {
       big: blow(foe ?? undefined),
@@ -513,17 +554,28 @@ export default function TouchControls() {
             second: block,
             upper: kick,
             upper2: dodge,
-            side: here ?? eat ?? ride,
-            far: theft ?? (here ? eat : null),
+            side: here ?? other ?? eat ?? ride,
+            far: theft ?? (here ? (other ?? eat) : other ? eat : null),
           }),
     };
-  else
+  else if (lead) {
+    const beside = lead === ride ? eat : (ride ?? eat);
+    pad = {
+      big: lead,
+      second: haste,
+      upper: jump,
+      upper2: lead === here ? other : here,
+      side: lead === theft ? beside : (theft ?? beside),
+      // Whoever is beside it can be struck all the same.
+      far: near && horse !== "riding" ? blow("") : null,
+    };
+  } else
     pad = {
       big: jump,
       second: haste,
       upper: here,
       upper2: other ?? (eat && ride ? eat : null),
-      side: mine ? theft : (ride ?? eat),
+      side: ride ?? eat,
     };
 
   return (
@@ -540,10 +592,10 @@ export default function TouchControls() {
             aria-pressed={rough}
             onPointerDown={() => {
               buzz();
-              setAsked({ in: danger, rough: !rough });
+              setAsked({ in: about, rough: !rough });
             }}
             onClick={(e) => {
-              if (e.detail === 0) setAsked({ in: danger, rough: !rough });
+              if (e.detail === 0) setAsked({ in: about, rough: !rough });
             }}
             className={`pointer-events-auto absolute bottom-[9.75rem] right-2 flex size-11 touch-none items-center justify-center rounded-full border-2 text-[var(--card)] active:scale-90 ${rough ? TONES.bad : TONES.plain}`}
           >
