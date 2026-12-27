@@ -40,6 +40,8 @@ import { CRIME, jailed, laidLow, note } from "../crime/state";
 import { type Agent, allAgents, SKIN_TONES } from "../people/agents";
 import { CLOTH, roleOf } from "../people/identity";
 import { agentOut, PEOPLE_STATE } from "../people/motion";
+import { BOARD, BY_CARTS, CART } from "../ride/cart";
+import { flee } from "../ride/flee";
 import { HORSE } from "../ride/horse";
 import { RIDERS } from "../ride/riders-out";
 import { ABROAD, CARTS } from "../ride/steer";
@@ -125,7 +127,7 @@ const WORDS = [
   "By Hercules, look out!",
 ];
 /** How far they reach, before, behind and to the side (haulage.ts). */
-const CART = [3.75, 1, 0.85] as const;
+const OX_CART = [3.75, 1, 0.85] as const;
 const LITTER = [1.6, 1.6, 0.75] as const;
 /** Carts and litters are drawn properly this near; whoever leads or bears
  * them has a full body nearer still, for so many of them, and a light one
@@ -928,14 +930,26 @@ type Hauled = Haul & {
     side: "l" | "r" | "back";
     /** A full body, if they are near enough for one. */
     slot: Slot | null;
+    /** Put off it by the player, and running: where to. */
+    off: {
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      speed: number;
+      steps: number;
+      gone: boolean;
+    } | null;
   }[];
+  /** The player's to drive (ride/cart.ts). */
+  taken: boolean;
 };
 function hauledOf(i: number, a: Agent, time: number): Hauled {
   const cart = a.kind === "cart";
   const spots: (readonly [number, number])[] = cart
     ? [LEADER]
     : [...BEARERS, [0, PASSENGER.z]];
-  const [fore, aft, r] = cart ? CART : LITTER;
+  const [fore, aft, r] = cart ? OX_CART : LITTER;
   const { ax, az, bx, bz, speed, phase } = a;
   return {
     way: mover(
@@ -973,8 +987,10 @@ function hauledOf(i: number, a: Agent, time: number): Hauled {
         build,
         side: carried ? "back" : cart || x < 0 ? "r" : "l",
         slot: null,
+        off: null,
       };
     }),
+    taken: false,
   };
 }
 
@@ -1184,6 +1200,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       crowd.mender.clear();
       state.carts = agents.filter((a) => a.kind !== "person");
       state.hauled.clear();
+      CART.i = -1;
       crowd.traffic.clear();
       for (const s of crowd.crew) s.agent = -1;
     }
@@ -1270,8 +1287,26 @@ export default function Townspeople({ walk }: { walk: Walk }) {
     const { hauls } = state;
     hauls.length = 0;
     CARTS.length = 0;
+    BY_CARTS.length = 0;
+    // Left behind, and out of sight: back to its own line.
+    if (CART.i >= 0 && Math.hypot(CART.x - px, CART.z - pz) > HAULED)
+      CART.i = -1;
+    const mine = state.hauled.get(CART.i);
+    if (mine) mine.taken = true;
+    for (const [i, h] of state.hauled) {
+      if (!h.taken || i === CART.i) continue;
+      for (const c of h.crew) if (c.slot) c.slot.agent = -1;
+      state.hauled.delete(i);
+    }
     const reach = RIDERS.out ? RIDDEN : HAULED;
     state.carts.forEach((a, i) => {
+      if (mine && i === CART.i) {
+        // Where the player has it, whatever the hour and wherever its line.
+        mine.d = Math.hypot(CART.x - px, CART.z - pz);
+        mine.frame = stamp;
+        hauls.push(mine);
+        return;
+      }
       if (
         px < Math.min(a.ax, a.bx) - reach ||
         px > Math.max(a.ax, a.bx) + reach ||
@@ -1285,7 +1320,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       if (d > HAULED) {
         // Far off they keep to their line, and turn about at the end of it.
         if (d > reach) return;
-        const [fore, aft, r] = a.kind === "cart" ? CART : LITTER;
+        const [fore, aft, r] = a.kind === "cart" ? OX_CART : LITTER;
         const to = p.dx * (a.bx - a.ax) + p.dz * (a.bz - a.az) > 0;
         const left = Math.hypot(
           (to ? a.bx : a.ax) - p.x,
@@ -1318,9 +1353,10 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       if (d < 45 && (stamp + i) % 12 === 0) roomFor(h, walk);
     });
     // They make way for one another, and come about where there is room.
+    const led = hauls.filter((h) => !h.taken);
     crowd.traffic.step(
-      hauls.map((h) => h.way),
-      hauls.map((h) => h.i),
+      led.map((h) => h.way),
+      led.map((h) => h.i),
       time,
       dt,
       [...ABROAD.values()].filter((g) => g.waited),
@@ -1329,11 +1365,15 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       const { a, way } = h;
       const was = h.yaw;
       // Back on its line at the edge of sight, where the city's crowd has it.
-      const k = Math.min(1, (HAULED - h.d) / 12);
+      if (h.taken) {
+        Object.assign(way, { x: CART.x, z: CART.z, yaw: CART.yaw });
+        way.pace = CART.speed;
+      }
+      const k = h.taken ? 1 : Math.min(1, (HAULED - h.d) / 12);
       h.x += (way.x - h.x) * k;
       h.z += (way.z - h.z) * k;
       h.yaw = way.yaw;
-      h.go = Math.min(1, way.pace / a.speed);
+      h.go = Math.min(1, Math.abs(way.pace) / a.speed);
       h.gone += way.pace * dt;
       h.steps +=
         (dt * h.go * strideOf(a.speed, crowd.size.male, "male")) /
@@ -1367,6 +1407,14 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       if (d > 9) continue;
       const y = Math.max(groundAt(h.x, h.z), a.yMin) + a.lift;
       stands(`cart${h.i}`, h.x, y, h.z, { r, fore, aft, yaw: h.yaw });
+      if (a.kind === "cart")
+        BY_CARTS.push({
+          i: h.i,
+          x: h.x,
+          y: Number.isNaN(h.y) ? y : h.y,
+          z: h.z,
+          yaw: h.yaw,
+        });
     }
     for (const [i, h] of state.hauled) {
       if (h.frame === stamp) continue;
@@ -1528,7 +1576,10 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       const on = (along: number, left = 0) => {
         const x = h.x + dx * along + dz * left;
         const z = h.z + dz * along - dx * left;
-        const guess = Math.max(groundAt(x, z), h.a.yMin) + h.a.lift;
+        // One that is driven may be on a bridge, or under one.
+        const guess = h.taken
+          ? CART.y
+          : Math.max(groundAt(x, z), h.a.yMin) + h.a.lift;
         return h.d < 40 ? (walk.floor(x, guess, z) ?? guess) : guess;
       };
       const low = on(tail);
@@ -1544,6 +1595,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
         const bank = Math.atan2(on(-0.4, 0.77) - on(-0.4, -0.77), 1.54);
         h.bank += (Math.max(-0.3, Math.min(0.3, bank)) - h.bank) * ease;
       }
+      if (h.taken) CART.seat = h.y + Math.tan(h.pitch) * BOARD;
       // All its bearers in step.
       const step = h.steps;
       person.center.set(h.x, h.y + 1, h.z);
@@ -1552,7 +1604,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       person.radius = 2.2;
       // Kept a little way out of view, for the shadows they throw.
       if (inView || h.d < 20) {
-        if (h.a.kind === "cart") haulage.cart(h, loadFor(h.a));
+        if (h.a.kind === "cart") haulage.cart(h, loadFor(h.a), !h.taken);
         else {
           dyed.setRGB(...h.a.tint);
           haulage.litter(h, dyed, step);
@@ -1564,9 +1616,30 @@ export default function Townspeople({ walk }: { walk: Walk }) {
         const along = lies
           ? c.z * Math.cos(h.pitch) - c.up * Math.sin(h.pitch)
           : c.z;
-        const x = h.x + dz * c.x + dx * along;
-        const z = h.z - dx * c.x + dz * along;
-        const y = h.y + Math.tan(h.pitch) * c.z + Math.tan(h.bank) * c.x + c.up;
+        let x = h.x + dz * c.x + dx * along;
+        let z = h.z - dx * c.x + dz * along;
+        let y = h.y + Math.tan(h.pitch) * c.z + Math.tan(h.bank) * c.x + c.up;
+        let { yaw, go } = h;
+        let paces = step;
+        if (h.taken) {
+          c.off ??= { x, y, z, yaw, speed: 0, steps: step, gone: false };
+          const o = c.off;
+          if (!o.gone) {
+            flee(o, walk, dt);
+            o.steps +=
+              (dt * strideOf(o.speed, crowd.size.male, "male")) /
+              crowd.lengths[WALK];
+            o.gone = Math.hypot(o.x - px, o.z - pz) > 48;
+          }
+          if (o.gone) {
+            if (c.slot) c.slot.agent = -1;
+            c.slot = null;
+            continue;
+          }
+          ({ x, y, z, yaw } = o);
+          go = Math.min(1, o.speed / 1.2);
+          paces = o.steps;
+        }
         const doing: Doing = lies ? 5 : c.side === "l" ? 3 : 4;
         const size = crowd.size[c.build];
         if (h.full && !c.slot) {
@@ -1604,8 +1677,8 @@ export default function Townspeople({ walk }: { walk: Walk }) {
               x,
               y,
               z,
-              h.yaw,
-              lies ? time * 0.25 : step,
+              yaw,
+              lies ? time * 0.25 : paces,
               doing,
               size,
               size,
@@ -1615,16 +1688,16 @@ export default function Townspeople({ walk }: { walk: Walk }) {
         }
         const s = c.slot;
         s.model.position.set(x, y, z);
-        s.model.rotation.set(lies ? -h.pitch : 0, h.yaw, 0);
+        s.model.rotation.set(lies ? -h.pitch : 0, yaw, 0);
         // Standing, while they wait for another to go by.
-        const walks = lies ? 0 : h.go;
+        const walks = lies ? 0 : go;
         s.acts[WALK].setEffectiveWeight(walks);
         s.acts[IDLE].setEffectiveWeight(1 - walks);
         s.acts[IDLE].time = (time + h.seed) % s.acts[IDLE].getClip().duration;
-        s.acts[WALK].time = (((step % 1) + 1) % 1) * crowd.lengths[WALK];
+        s.acts[WALK].time = (((paces % 1) + 1) % 1) * crowd.lengths[WALK];
         s.mixer.update(0);
         if (c.side === "back") recline(s.body);
-        else bear(s.body, c.side);
+        else if (!c.off) bear(s.body, c.side);
       }
     }
     haulage.end();

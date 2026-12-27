@@ -90,6 +90,8 @@ export type Shown = {
   /** What the steal button would do. */
   mark: string | null;
   task: { label: string; seconds: number } | null;
+  /** What could be taken and ridden here (ride/snatch.ts). */
+  snatch: string | null;
   /** Someone's hand in this player's purse. */
   hand: string | null;
   note: string | null;
@@ -118,6 +120,7 @@ const NONE: Shown = {
   cells: 0,
   mark: null,
   task: null,
+  snatch: null,
   hand: null,
   note: null,
   foe: null,

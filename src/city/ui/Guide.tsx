@@ -365,6 +365,13 @@ const TIPS: (Tip & {
     when: () => playNow().mode === "fight",
   },
   {
+    id: "snatch",
+    text: "In a hurry? J pulls a rider down and puts you on the horse. It does for an ox cart too. My watchmen will want a word.",
+    thumbs:
+      "In a hurry? SNATCH pulls a rider down and puts you on the horse. It does for an ox cart too. My watchmen will want a word.",
+    when: () => crimeNow().snatch !== null,
+  },
+  {
     id: "brawl",
     text: "A fight! X is quick, X held is heavy, C kicks a man out of his guard. Raise V just as he swings and he reels; Z takes you clear.",
     thumbs:

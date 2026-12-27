@@ -93,6 +93,7 @@ import {
   startFight,
   stopPlaying,
 } from "../play/state";
+import { BOARD, CART, cartLook, LONG, reinCart } from "../ride/cart";
 import { dropHorse, herd } from "../ride/herd";
 import {
   HORSE,
@@ -105,6 +106,8 @@ import {
 import Rails from "../ride/Rails";
 import Riders from "../ride/Riders";
 import Stables from "../ride/Stables";
+import { forgetSnatch, SNATCH } from "../ride/snatch";
+import { CARTS } from "../ride/steer";
 import { takeFrom, tiedAt } from "../ride/tied";
 import { city, getCity } from "../state/store";
 import { atStart, awayFrom, ACROSS as OVER } from "../swim/place";
@@ -199,6 +202,7 @@ const KEYS = {
   alt: ["KeyR"],
   horse: ["KeyH"],
   steal: ["KeyG"],
+  snatch: ["KeyJ"],
   strike: ["KeyX"],
   kick: ["KeyC"],
   guard: ["KeyV"],
@@ -262,6 +266,10 @@ export default function Walker() {
   const altPressed = useRef(false);
   const horsePressed = useRef(false);
   /** What is left of the step up into the saddle, or down from it. */
+  /** Where their own horse is, while they drive a cart. */
+  const kept = useRef<{ x: number; y: number; z: number; yaw: number } | null>(
+    null,
+  );
   const slide = useRef({ x: 0, z: 0 });
   /** The horse on its way to its rider: which way it comes, and how far still. */
   const coming = useRef<{ dx: number; dz: number; left: number } | null>(null);
@@ -342,9 +350,11 @@ export default function Walker() {
             agents: allAgents,
             groundAt,
           },
+          __ride: { HORSE, CART, CARTS, SNATCH },
         });
       }
       HORSE.riding = false;
+      forgetSnatch();
       setWalk(made);
       city.setWalkReady(true);
     });
@@ -353,6 +363,7 @@ export default function Walker() {
       made?.dispose();
       forgetBodies();
       HORSE.riding = false;
+      forgetSnatch();
       leaveRace();
       stopPlaying();
       dropBalloon();
@@ -412,6 +423,7 @@ export default function Walker() {
       if (KEYS.sit.includes(e.code) && !e.repeat) sitPressed.current = true;
       if (KEYS.alt.includes(e.code) && !e.repeat) altPressed.current = true;
       if (KEYS.steal.includes(e.code) && !e.repeat) CRIME.press = true;
+      if (KEYS.snatch.includes(e.code) && !e.repeat) SNATCH.press = true;
       if (KEYS.strike.includes(e.code) && !e.repeat) HANDS.fresh = true;
       if (KEYS.kick.includes(e.code) && !e.repeat) HANDS.kick = true;
       if (KEYS.dodge.includes(e.code) && !e.repeat) HANDS.dodge = true;
@@ -524,26 +536,42 @@ export default function Walker() {
       word.current = { text, left: 2.6 };
     };
     word.current.left -= dt;
+    /** The cart stays where it is, and their own horse is where it was. */
+    const leaveCart = () => {
+      HORSE.cart = false;
+      CART.speed = 0;
+      if (kept.current) Object.assign(HORSE, kept.current);
+      kept.current = null;
+    };
     /** Off the horse, beside it, on whichever side is clear. */
     const getDown = () => {
       if (!HORSE.riding) return;
       const at = walk.state;
+      const { yaw, cart } = HORSE;
       HORSE.riding = false;
       HORSE.speed = 0;
-      Object.assign(HORSE, { x: at.x, y: at.y, z: at.z });
       walk.mounted(false);
+      if (cart) leaveCart();
+      else Object.assign(HORSE, { x: at.x, y: at.y, z: at.z });
       if (at.swimming) {
         // It turns back for the bank without them.
-        Object.assign(HORSE, dry.current);
+        if (!cart) Object.assign(HORSE, dry.current);
         return;
       }
-      for (const side of [1, -1]) {
-        const sx = Math.cos(HORSE.yaw) * side;
-        const sz = -Math.sin(HORSE.yaw) * side;
-        if (walk.clearance(at.x, at.y + 0.9, at.z, sx, 0, sz, 1.4) < 1.35)
+      // To either side; or off the tail of a cart between two walls.
+      const step = cart ? 1.45 : 0.95;
+      for (const [turned, by] of [
+        [Math.PI / 2, step],
+        [-Math.PI / 2, step],
+        [Math.PI, cart ? 2.3 : 1.4],
+      ]) {
+        const sx = Math.sin(yaw + turned);
+        const sz = Math.cos(yaw + turned);
+        const far = by + 0.4;
+        if (walk.clearance(at.x, at.y + 0.9, at.z, sx, 0, sz, far) < far)
           continue;
-        walk.warp(at.x + sx * 0.95, at.z + sz * 0.95, at.y + 1.2);
-        slide.current = { x: -sx * 0.95, z: -sz * 0.95 };
+        walk.warp(at.x + sx * by, at.z + sz * by, at.y + 1.2);
+        slide.current = { x: -sx * by, z: -sz * by };
         break;
       }
       motion.current.vx = 0;
@@ -583,6 +611,8 @@ export default function Walker() {
       const place = placeAt(x, z);
       const tied = place?.kind === "stable" || place?.kind === "rail";
       const yaw = place && tied ? place.yaw + Math.PI : PLAYER.yaw;
+      if (HORSE.coat) dropHorse("own");
+      HORSE.coat = 0;
       Object.assign(HORSE, { x, y, z, yaw });
       // Seen from the side: behind it is the stable's roof.
       orbit.current.yaw = yaw + Math.PI + (tied ? 1.05 : 0);
@@ -598,6 +628,12 @@ export default function Walker() {
       if (playNow().mode === "pray" || playNow().mode === "sweep")
         setMode(null);
       if (lifeTp && CAR.entry) leaveDrive();
+      // A horse comes along; a cart does not.
+      if (HORSE.cart) {
+        HORSE.riding = false;
+        walk.mounted(false);
+        leaveCart();
+      }
       walk.warp(tp.x, tp.z, tp.y);
       motion.current.vx = 0;
       motion.current.vz = 0;
@@ -781,12 +817,41 @@ export default function Walker() {
       }
       HORSE.lent = false;
     }
-    if (life?.horse && !HORSE.has) {
+    if (life?.horse && !HORSE.has && !SNATCH.busy && !SNATCH.mount) {
       // Just hired, or back in the city with it: straight into the saddle.
       HORSE.has = true;
       const { x, z } = walk.state;
       ledOut();
       if (free && !indoors(x, z) && !seated.current) getUp();
+    }
+    // Up on what they have just taken.
+    const taken = SNATCH.mount;
+    SNATCH.mount = null;
+    if (taken && !HORSE.riding && !locked && !beaten && free && !wet) {
+      const { x, y, z, yaw, coat, cart } = taken;
+      if (cart !== null) {
+        kept.current = HORSE.has
+          ? { x: HORSE.x, y: HORSE.y, z: HORSE.z, yaw: HORSE.yaw }
+          : null;
+        CART.i = cart;
+        HORSE.cart = true;
+        // Seen from behind, or going forward would be turning it round.
+        orbit.current.yaw = yaw + Math.PI;
+      } else {
+        // Any they had before is left for this one.
+        if (HORSE.has) dropHorse("own");
+        HORSE.has = true;
+        HORSE.lent = !life;
+        HORSE.coat = coat;
+      }
+      Object.assign(HORSE, { x, y, z, yaw });
+      getUp();
+    }
+    // The city's carts have been given out anew.
+    if (HORSE.cart && CART.i < 0) getDown();
+    if (HORSE.cart && horsePressed.current) {
+      getDown();
+      horsePressed.current = false;
     }
     // Hands full, knocked down, or led under a roof: on foot from here.
     if (
@@ -858,7 +923,7 @@ export default function Walker() {
           coming.current = null;
         }
       }
-    } else setHorseState("none");
+    } else setHorseState(HORSE.riding ? "riding" : "none");
     horsePressed.current = false;
 
     // Seated: any move gets up again, once the body has finished sitting.
@@ -1045,22 +1110,61 @@ export default function Walker() {
       } else if (HORSE.riding) {
         const hx = Math.sin(HORSE.yaw);
         const hz = Math.cos(HORSE.yaw);
-        const look = lookAhead();
-        rein(
+        const want =
           len > 0
             ? {
                 yaw: Math.atan2(dx, dz),
                 push: len,
                 run: held(KEYS.run) || hasty(),
               }
-            : null,
-          walk.clearance(s.x, s.y + 1.1, s.z, hx, 0, hz, look),
-          dt,
-        );
+            : null;
+        if (HORSE.cart) {
+          /** What is clear from its middle that way, at both its sides. */
+          const clear = (yaw: number, far: number) => {
+            const ux = Math.sin(yaw);
+            const uz = Math.cos(yaw);
+            return Math.min(
+              ...[-0.75, 0.75].map((k) =>
+                walk.clearance(
+                  s.x + uz * k,
+                  s.y + 1.1,
+                  s.z - ux * k,
+                  ux,
+                  0,
+                  uz,
+                  far,
+                ),
+              ),
+            );
+          };
+          let fore = clear(HORSE.yaw, LONG.fore + cartLook()) - LONG.fore;
+          // Nor down a bank, up a stair, or into the river.
+          const nose = LONG.fore + 0.4;
+          const y = walk.floor(s.x + hx * nose, s.y, s.z + hz * nose, 2, 3);
+          if (y === null || Math.abs(y - s.y) > 1.5 || y < 0.25) fore = 0;
+          reinCart(
+            want,
+            { fore, aft: clear(HORSE.yaw + Math.PI, 2) - LONG.aft },
+            (yaw) => clear(yaw, LONG.fore) >= LONG.fore - 0.05,
+            dt,
+          );
+        } else
+          rein(
+            want,
+            walk.clearance(s.x, s.y + 1.1, s.z, hx, 0, hz, lookAhead()),
+            dt,
+          );
         m.vx = Math.sin(HORSE.yaw) * HORSE.speed;
         m.vz = Math.cos(HORSE.yaw) * HORSE.speed;
         const by = meet(
-          { ...s, yaw: HORSE.yaw, riding: true, still: false, own: "own" },
+          {
+            ...s,
+            yaw: HORSE.yaw,
+            riding: true,
+            cart: HORSE.cart,
+            still: false,
+            own: HORSE.cart ? `cart${CART.i}` : "own",
+          },
           m.vx,
           m.vz,
           dt,
@@ -1080,7 +1184,7 @@ export default function Walker() {
         // The camera comes round behind, unless the player is looking about.
         const look2 = gaze.current;
         look2.idle = look2.yaw === o.yaw ? look2.idle + dt : 0;
-        if (look2.idle > 1.2 && HORSE.speed > 0.8) {
+        if (look2.idle > 1.2 && HORSE.speed > (HORSE.cart ? 0.4 : 0.8)) {
           const off = turn(o.yaw, HORSE.yaw + Math.PI);
           o.yaw +=
             off * (0.5 + 0.5 * Math.cos(off)) * (1 - Math.exp(-dt * 1.5));
@@ -1204,7 +1308,11 @@ export default function Walker() {
       const riding = HORSE.riding;
       // Without a life there is no purse: the stables lend a visitor one.
       const lend =
-        !life && !busy && !HORSE.has && placeAt(s.x, s.z)?.kind === "stable";
+        !life &&
+        !busy &&
+        !riding &&
+        !HORSE.has &&
+        placeAt(s.x, s.z)?.kind === "stable";
       const saddleUp =
         HORSE.has &&
         !riding &&
@@ -1237,7 +1345,7 @@ export default function Walker() {
         spot?.kind === "rail" && !HORSE.has && tiedAt(spot.id) > 0
           ? spot.id
           : null;
-      const nick = !life && !HORSE.has && (lend || !!rail);
+      const nick = !life && !riding && !HORSE.has && (lend || !!rail);
       const seat =
         !doing && !museum && !notices && !riding && !busy && s.grounded
           ? seatAt(s.x, s.y, s.z)
@@ -1337,7 +1445,9 @@ export default function Walker() {
                   : (riding && doing?.action) || school
                     ? school
                       ? "E · Get down and practise with the trainer"
-                      : "E · Get down from your horse"
+                      : HORSE.cart
+                        ? "E · Get down from the cart"
+                        : "E · Get down from your horse"
                     : lend
                       ? "E · Borrow a horse"
                       : nick
@@ -1559,18 +1669,33 @@ export default function Walker() {
     let rise = 0;
     if (HORSE.riding)
       Object.assign(HORSE, { x: s.x, y: fy0, z: s.z, yaw: PLAYER.yaw });
+    if (HORSE.cart)
+      Object.assign(CART, {
+        x: s.x,
+        y: fy0,
+        z: s.z,
+        yaw: HORSE.yaw,
+        speed: HORSE.speed,
+      });
+    // Their own, left somewhere while they drive a cart.
+    const own = HORSE.cart ? { ...HORSE, ...kept.current, speed: 0 } : HORSE;
     // One left at the door of a show is led off, not left among the fighters.
     if (
       HORSE.has &&
       !HORSE.riding &&
-      (indoors(HORSE.x, HORSE.z) ||
+      (indoors(own.x, own.z) ||
         // Nor in the middle of a bout.
         (!!DUEL.ring && RING[DUEL.ring].on(HORSE.x, HORSE.z)))
     )
       dropHorse("own");
     else if (HORSE.has) {
-      const at = HORSE.riding ? { ...HORSE, speed: s.speed } : HORSE;
-      const horse = herd().put("own", at, 0, dt);
+      const up = HORSE.riding && !HORSE.cart;
+      const horse = herd().put(
+        "own",
+        up ? { ...HORSE, speed: s.speed } : own,
+        HORSE.coat,
+        dt,
+      );
       rise = horse.rise;
       p.tilt = horse.tilt;
     }
@@ -1578,11 +1703,24 @@ export default function Walker() {
     p.ride += (Number(HORSE.riding) - p.ride) * up;
     if (p.ride < 0.004) p.ride = 0;
     p.lift = p.ride * (SADDLE + (HORSE.riding ? rise : 0));
-    p.gallop = HORSE.riding ? Math.max(0, Math.min(1, (s.speed - 5) / 4)) : 0;
+    if (HORSE.cart) {
+      // On its front board, over the oxen's tails.
+      p.tilt = 0;
+      p.lift = p.ride * Math.max(0, Math.min(1.2, CART.seat - fy0 + 0.36));
+    }
+    const board = HORSE.cart ? BOARD * p.ride : 0;
+    p.gallop =
+      HORSE.riding && !HORSE.cart
+        ? Math.max(0, Math.min(1, (s.speed - 5) / 4))
+        : 0;
     const g = figure.current;
     if (g) {
       g.visible = !CRIME.hiding;
-      g.position.set(fx0, fy0, fz0);
+      g.position.set(
+        fx0 + Math.sin(PLAYER.yaw) * board,
+        fy0,
+        fz0 + Math.cos(PLAYER.yaw) * board,
+      );
       g.rotation.y = PLAYER.yaw;
     }
 
@@ -1604,7 +1742,7 @@ export default function Walker() {
       (flying.current ? 7 * Math.min(1, Math.max(0, (o.shown - 6) / 26)) : 0);
     // Further back the faster the horse goes: it is felt.
     const rush = HORSE.riding ? Math.max(0, HORSE.speed - 7) * 0.2 : 0;
-    const back = o.distance + (1.6 + rush) * p.ride;
+    const back = o.distance + (1.6 + rush + (HORSE.cart ? 2.6 : 0)) * p.ride;
     const hx = fx0 + (FIGHT.x - fx0) * away;
     const hy = hy0 + (FIGHT.y + 1.1 - hy0) * away;
     const hz = fz0 + (FIGHT.z - fz0) * away;
@@ -1695,7 +1833,7 @@ export default function Walker() {
       const flags = moveFlags({
         airborne: p.airborne,
         sitting: !!sitting,
-        riding: HORSE.riding,
+        riding: HORSE.riding && !HORSE.cart,
         chased: CRIME.seen,
         boat: BOAT.on,
         balloon: BALLOON.on,

@@ -9,9 +9,18 @@ import { getLife, lifeActions } from "../life/store";
 import { placeOf, remote, type Sample, seenPlayers } from "../net/presence";
 import { FLAG } from "../net/protocol";
 import { playNow } from "../play/state";
+import { BY_CARTS } from "../ride/cart";
 import { dropHorse, herd } from "../ride/herd";
 import { HORSE, SADDLE } from "../ride/horse";
 import { RIDERS, unseat } from "../ride/riders-out";
+import {
+  DRAGS_MS,
+  findRide,
+  GUARD_COAT,
+  type Ride,
+  riderCoat,
+  SNATCH,
+} from "../ride/snatch";
 import { swims } from "../swim/place";
 import Citizen, { newPose } from "../walk/Citizen";
 import { type Knock, takeKnocks } from "../walk/contact";
@@ -97,14 +106,14 @@ function Guardsman({ i }: { i: number }) {
     o.position.set(g.x, g.y, g.z);
     o.rotation.y = g.yaw;
     const p = pose.current;
-    p.ride = g.mounted ? 1 : 0;
+    p.ride = g.mounted && g.down <= 0 ? 1 : 0;
     p.speed = g.mounted ? 0 : g.speed;
     p.strike = g.struck;
     p.fallen = g.down > 0;
     p.lift = 0;
     if (g.mounted) {
-      const h = herd().put(key, g, 3, Math.min(delta, 0.1));
-      p.lift = SADDLE + h.rise;
+      const h = herd().put(key, g, GUARD_COAT, Math.min(delta, 0.1));
+      p.lift = (SADDLE + h.rise) * p.ride;
       p.tilt = h.tilt;
       p.gallop = Math.min(1, Math.max(0, (g.speed - 5) / 4));
     }
@@ -157,7 +166,7 @@ function findFoe(): Foe | null {
       best = { kind: "guard", id: i, name: "Watchman" };
   });
   RIDERS.all.forEach((r, i) => {
-    if (r.on && r.down <= 0 && nearer(r.x, r.z))
+    if (r.on && !r.taken && r.down <= 0 && nearer(r.x, r.z))
       best = { kind: "rider", id: i, name: "Rider" };
   });
   // Whoever is fighting back comes before those only passing.
@@ -168,6 +177,64 @@ function findFoe(): Foe | null {
   return STREET.i >= 0 && STREET.d < 1.7
     ? { kind: "stranger", id: STREET.i, name: "passer-by" }
     : null;
+}
+
+/** Down with whoever is on it, and the player up in their place. */
+async function snatch(ride: Ride, walk: Walk) {
+  const { kind, id } = ride;
+  const what =
+    kind === "rider"
+      ? RIDERS.all[id]
+      : kind === "guard"
+        ? GUARDS[id]
+        : BY_CARTS.find((c) => c.i === id);
+  if (!what) return;
+  const coat = kind === "rider" ? riderCoat(id) : GUARD_COAT;
+  const up = () => {
+    const { x, y, z, yaw } = what;
+    const cart = kind === "cart" || kind === "mine" ? id : null;
+    SNATCH.mount = { x, y, z, yaw, coat, cart };
+  };
+  if (kind === "mine") return up();
+  SNATCH.busy = true;
+  CRIME.at = Date.now();
+  const since = Date.now();
+  // Towards the player, who has them by the tunic.
+  const d = Math.hypot(PLAYER.x - what.x, PLAYER.z - what.z) || 1;
+  const nx = (PLAYER.x - what.x) / d;
+  const nz = (PLAYER.z - what.z) / d;
+  PLAYER.yaw = Math.atan2(-nx, -nz);
+  const r = kind === "rider" ? RIDERS.all[id] : null;
+  const g = kind === "guard" ? GUARDS[id] : null;
+  if (r && !unseat(id, nx, nz)) r.down = Math.max(r.down, 3);
+  if (g) Object.assign(g, { down: Math.max(g.down, 3.5), speed: 0, lands: -1 });
+  try {
+    if (getLife().living) {
+      const type = kind === "cart" ? "stealCart" : "snatchHorse";
+      if (!(await lifeActions.act({ type }))) return;
+    } else {
+      wrong(HEAT.horse);
+      note(
+        kind === "cart" ? "Thief! My cart!" : "Stop, thief! That's my horse!",
+      );
+    }
+    await new Promise((done) =>
+      setTimeout(done, Math.max(0, since + DRAGS_MS - Date.now())),
+    );
+    up();
+    if (r) {
+      // On the ground where they fell, beside it.
+      r.x += Math.cos(r.yaw) * 1.05 * r.off;
+      r.z -= Math.sin(r.yaw) * 1.05 * r.off;
+      r.taken = true;
+    }
+    if (g) {
+      g.mounted = false;
+      shoveGuard(g, walk, nx, nz, 1);
+    }
+  } finally {
+    SNATCH.busy = false;
+  }
 }
 
 /** One of the watch, run into by the player's horse. */
@@ -348,6 +415,10 @@ export default function Watch({ walk }: { walk: Walk }) {
       look.current = 0.2;
       CRIME.mark = able && !CRIME.task ? findMark() : null;
       CRIME.foe = free ? findFoe() : null;
+      SNATCH.can =
+        able && !CRIME.task && !SNATCH.busy && !SNATCH.mount
+          ? findRide()
+          : null;
       const f = CRIME.foe;
       if (
         f &&
@@ -357,6 +428,11 @@ export default function Watch({ walk }: { walk: Walk }) {
       )
         hostileAt.current = now;
     }
+    if (SNATCH.press && SNATCH.can && able && !SNATCH.busy) {
+      void snatch(SNATCH.can, walk);
+      SNATCH.can = null;
+    }
+    SNATCH.press = false;
     for (const k of takeKnocks("guard")) ramGuard(k, walk);
     const wants = HANDS.move;
     if (
@@ -508,6 +584,7 @@ export default function Watch({ walk }: { walk: Walk }) {
       cells: CRIME.cells > now ? Math.ceil((CRIME.cells - now) / 1000) : 0,
       mark: CRIME.mark?.label ?? null,
       foe: CRIME.foe?.name ?? null,
+      snatch: SNATCH.can?.label ?? null,
       hostile: now - hostileAt.current < 4000,
     });
     // One object for as long as one task lasts, or the bar would restart.

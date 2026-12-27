@@ -40,6 +40,10 @@ export const HORSE = {
   /** Lent to a visitor, not hired in a life. */
   lent: false,
   riding: false,
+  /** Under them is an ox cart, not a horse (cart.ts). */
+  cart: false,
+  /** Its colour. */
+  coat: 0,
   x: 0,
   y: 0,
   z: 0,

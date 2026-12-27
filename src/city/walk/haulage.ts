@@ -166,7 +166,7 @@ const plank = (n: number) => PLANKS[Math.floor(any(n) * PLANKS.length)];
 const DARK = "#46321f";
 const IRON = "#2f2b28";
 
-/** The wagon itself, its pole and yoke, and the goad on its leader's shoulder. */
+/** The wagon itself, its pole and yoke. */
 function wagon() {
   const parts: BufferGeometry[] = [];
   const z = -0.4;
@@ -248,18 +248,20 @@ function wagon() {
         "#3b2618",
       ),
     );
-  const [gx, gz] = LEADER;
-  parts.push(
-    bar(
-      [gx - 0.17, 1.4, gz + 0.28],
-      [gx - 0.2, 1.88, gz - 1.0],
-      0.014,
-      "#94734a",
-      5,
-      0.008,
-    ),
-  );
   return join(parts);
+}
+
+/** The goad on its leader's shoulder. */
+function goad() {
+  const [gx, gz] = LEADER;
+  return bar(
+    [gx - 0.17, 1.4, gz + 0.28],
+    [gx - 0.2, 1.88, gz - 1.0],
+    0.014,
+    "#94734a",
+    5,
+    0.008,
+  );
 }
 
 /** A jar for wine: foot, belly, neck, and two handles. */
@@ -870,6 +872,7 @@ export function makeHaulage() {
     return mesh;
   };
   const wagons = many(wagon(), wood, HAUL_MOST);
+  const goads = many(goad(), wood, HAUL_MOST);
   const wheels = many(wheel(), wood, HAUL_MOST * 2);
   const loads = LOADS.map((l) => many(loadOf(l), wood, HAUL_MOST));
   const bodies = many(oxBody(), hide, HAUL_MOST * 2);
@@ -893,11 +896,13 @@ export function makeHaulage() {
     begin() {
       for (const m of all) m.count = 0;
     },
-    cart(h: Haul, load: Load) {
+    /** `led`: its carter is with it. */
+    cart(h: Haul, load: Load, led: boolean) {
       // A little jolt over the stones.
       const jolt = h.go * 0.006 * Math.sin(h.gone * 7.3);
       place(h, h.bank + jolt, 0);
       put(wagons, frame);
+      if (led) put(goads, frame);
       put(loads[LOADS.indexOf(load)], frame);
       for (const s of [-1, 1])
         put(

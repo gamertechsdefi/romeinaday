@@ -283,6 +283,9 @@ export type Action =
   | { type: "rentRoom" }
   | { type: "hireHorse" }
   | { type: "stealHorse" }
+  /** From under its rider; and an ox cart, from its carter. */
+  | { type: "snatchHorse" }
+  | { type: "stealCart" }
   | { type: "hireBoat" }
   | { type: "sellFish" }
   | { type: "cookFish" }
@@ -868,6 +871,26 @@ export function apply(life: Life, action: Action, ctx: Context): Result {
         events: [{ text: "Stop, thief! That's my horse!", bad: true }],
       };
     }
+    case "snatchHorse":
+      // Whoever has a horse already leaves it for this one.
+      if (life.carrying || life.basket) return fail("Your hands are full");
+      return {
+        ok: true,
+        life: {
+          ...life,
+          horse: true,
+          horseStolen: true,
+          heat: hotter(life.heat, HEAT.horse),
+        },
+        events: [{ text: "Stop, thief! That's my horse!", bad: true }],
+      };
+    case "stealCart":
+      if (life.carrying || life.basket) return fail("Your hands are full");
+      return {
+        ok: true,
+        life: { ...life, heat: hotter(life.heat, HEAT.horse) },
+        events: [{ text: "Thief! My cart!", bad: true }],
+      };
     case "pickPocket": {
       if (life.carrying || life.basket) return fail("Your hands are full");
       if (life.today.stolen >= DAILY)

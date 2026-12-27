@@ -1735,14 +1735,17 @@ export function startGame(
           ok: false,
           reason: p.wakes ? "You are dead" : "You are in the cells",
         });
+      // Done in a moment, and often in a fight: no lying low before it.
+      const snatch =
+        action.type === "snatchHorse" || action.type === "stealCart";
       const crime =
-        action.type === "pickPocket" || action.type === "stealHorse";
+        snatch || action.type === "pickPocket" || action.type === "stealHorse";
       if (crime) {
         if (p.watching || floorHint(p.pos.x, p.pos.z) !== undefined)
           return reply({ ok: false, reason: "Too many eyes here" });
         // Whoever has just been knocked down can be robbed at once.
         const cold = action.type === "pickPocket" && action.cold === true;
-        if (t - p.crimeAt < (cold ? 1 : REST_S) * 1000)
+        if (t - p.crimeAt < (cold || snatch ? 1 : REST_S) * 1000)
           return reply({ ok: false, reason: "Not so soon: lie low a moment" });
       }
       if (action.type === "bandage" && p.health >= HEALTH)

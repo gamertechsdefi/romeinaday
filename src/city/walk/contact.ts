@@ -125,6 +125,8 @@ type Mover = {
   z: number;
   yaw: number;
   riding: boolean;
+  /** On an ox cart: longer and wider than a horse. */
+  cart?: boolean;
   /** Busy with something: not to be pushed out of place. */
   still: boolean;
   /** Their own horse's key, which carries them. */
@@ -143,6 +145,7 @@ const met: Meeting[] = [];
 const over = new Set<string>();
 const FEET = [0];
 const HOOVES = [-0.7, 0, 0.85];
+const YOKE = { r: 0.8, at: [-0.4, 0.7, 1.8, 2.8, 3.3] };
 
 /**
  * The walker wants to go at (vx, vz): what is left of that with everyone who
@@ -158,7 +161,8 @@ export function meet(me: Mover, vx: number, vz: number, dt: number) {
   const step = Math.hypot(vx, vz) * dt;
   const sin = Math.sin(me.yaw);
   const cos = Math.cos(me.yaw);
-  const mine = me.riding ? HORSE_BODY.r : GIRTH;
+  const mine = me.cart ? YOKE.r : me.riding ? HORSE_BODY.r : GIRTH;
+  const long = me.cart ? 3.5 : 0;
   let still = past !== "";
   for (const [key, b] of bodies) {
     // Not heard of since the last frame or two: gone.
@@ -167,12 +171,12 @@ export function meet(me: Mover, vx: number, vz: number, dt: number) {
       continue;
     }
     if (key === me.own) continue;
-    const reach = b.r + Math.max(b.fore, b.aft) + 1.6 + step;
+    const reach = b.r + Math.max(b.fore, b.aft) + 1.6 + long + step;
     if (Math.abs(b.x - me.x) > reach || Math.abs(b.z - me.z) > reach) continue;
     if (me.y > b.y + TALL || b.y > me.y + TALL + Number(me.riding)) continue;
     const bs = Math.sin(b.yaw);
     const bc = Math.cos(b.yaw);
-    for (const off of me.riding ? HOOVES : FEET) {
+    for (const off of me.cart ? YOKE.at : me.riding ? HOOVES : FEET) {
       const x = me.x + sin * off;
       const z = me.z + cos * off;
       const along = Math.max(

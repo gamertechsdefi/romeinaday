@@ -37,6 +37,7 @@ const RULES: [RegExp, string, SignId, "bad"?][] = [
   [/^Go up in the balloon/, "FLY", "balloon"],
   [/^See the armourer/, "SHOP", "sword"],
   [/^Hide here/, "HIDE", "eye"],
+  [/^Get down from the cart/, "GET OFF", "wheel"],
   [/^Get down from/, "GET OFF", "horse"],
   [/^(Borrow a|Get on your|Hire a) horse/, "RIDE", "horse"],
   [/^Steal/, "STEAL", "hand", "bad"],

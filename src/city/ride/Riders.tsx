@@ -10,13 +10,15 @@ import { bleed } from "../fx/blood";
 import { type Agent, allAgents, GROUP } from "../people/agents";
 import { PEOPLE_STATE } from "../people/motion";
 import Citizen, { newPose } from "../walk/Citizen";
-import { HORSE_BODY, takeKnocks } from "../walk/contact";
+import { GIRTH, HORSE_BODY, stands, takeKnocks } from "../walk/contact";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import { groundAt } from "../world/heightfield";
+import { flee } from "./flee";
 import { dropHorse, herd } from "./herd";
 import { HORSE, SADDLE } from "./horse";
 import { RIDERS, RISES_S, type RiderOut, unseat } from "./riders-out";
+import { riderCoat } from "./snatch";
 import {
   ABROAD,
   ASIDE,
@@ -61,6 +63,8 @@ type Rider = Rides &
   };
 /** Ridden into at this pace, they lose their seat, metres per second. */
 const UNSEATS = 5;
+/** Without a horse they are gone, once so far away. */
+const GONE = 60;
 
 /** The long, straight walks of the city's own people: open the whole way. */
 function streets(agents: readonly Agent[]) {
@@ -91,12 +95,22 @@ function Body({ i, riders }: { i: number; riders: Rider[] }) {
     o.position.set(r.x, r.y, r.z);
     o.rotation.y = r.yaw;
     const p = pose.current;
-    const h = herd().put(key, r, i * 2 + 4, Math.min(dt, 0.1));
+    p.fallen = r.down > RISES_S;
+    if (r.taken) {
+      // It is the player's now (Walker.tsx draws it), and they are on foot.
+      dropHorse(key);
+      p.ride = 0;
+      p.lift = 0;
+      p.tilt = 0;
+      p.speed = r.down > 0 ? 0 : r.speed;
+      return;
+    }
+    p.speed = 0;
+    const h = herd().put(key, r, riderCoat(i), Math.min(dt, 0.1));
     // Thrown: on the ground beside it, and then up again.
     const seat = r.down > 0 ? 0 : 1;
     p.ride += (seat - p.ride) * Math.min(1, dt * (seat ? 5 : 9));
     if (Math.abs(seat - p.ride) < 0.01) p.ride = seat;
-    p.fallen = r.down > RISES_S;
     const by = (1 - p.ride) * 1.05 * r.off;
     o.position.x += Math.cos(r.yaw) * by;
     o.position.z -= Math.sin(r.yaw) * by;
@@ -129,6 +143,7 @@ export default function Riders({ walk }: { walk: Walk }) {
           on: false,
           down: 0,
           off: 1,
+          taken: false,
           path: [],
           s: 0,
           dir: 1,
@@ -198,9 +213,10 @@ export default function Riders({ walk }: { walk: Walk }) {
       r.on = r.way >= 0;
       if (r.way < 0) return;
       r.down = Math.max(0, r.down - dt);
-      ride(r, `rider${i}`, walk, dt);
+      if (r.taken) onFoot(r, `rider${i}`, walk, dt);
+      else ride(r, `rider${i}`, walk, dt);
       const d = Math.hypot(r.x - PLAYER.x, r.z - PLAYER.z);
-      if (i >= open || d > FAR) {
+      if (i >= open || d > (r.taken ? GONE : FAR)) {
         r.way = -1;
         ABROAD.delete(`rider${i}`);
       }
@@ -363,6 +379,7 @@ function start(r: Rider) {
   r.stuck = 0;
   r.jam = 0;
   r.down = 0;
+  r.taken = false;
 }
 
 /** Clear of the walls from the start; and not on top of anyone. */
@@ -381,6 +398,15 @@ function settle(r: Rider, walk: Walk) {
 
 const GOING = { turn: 0, fore: HORSE_BODY.fore, aft: HORSE_BODY.aft };
 const others: Going[] = [];
+
+/** Their horse is gone: up again, and away. */
+function onFoot(r: Rider, key: string, walk: Walk, dt: number) {
+  ABROAD.delete(key);
+  if (r.down > 0) return;
+  flee(r, walk, dt);
+  if (Math.hypot(r.x - PLAYER.x, r.z - PLAYER.z) < 6)
+    stands(key, r.x, r.y, r.z, { r: GIRTH, fore: 0, aft: 0, yaw: r.yaw });
+}
 
 function ride(r: Rider, key: string, walk: Walk, dt: number) {
   // Round carts and litters, one another, the watch, and the players.

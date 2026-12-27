@@ -5,6 +5,7 @@ import { useCrime } from "../crime/state";
 import { useLife } from "../life/store";
 import { usePlay } from "../play/state";
 import { useHorse } from "../ride/horse";
+import { SNATCH } from "../ride/snatch";
 import { useCity } from "../state/store";
 import { useSwim } from "../swim/state";
 import { INPUT, useTouch } from "../walk/input";
@@ -142,7 +143,7 @@ export function KeyHelp({ className = "" }: { className?: string }) {
  * are buttons, so a click does what the key does.
  */
 function Hint({ hint }: { hint: string }) {
-  const [, key, text] = /^([ER]) · (.*)$/.exec(hint) ?? [null, null, hint];
+  const [, key, text] = /^([ERJ]) · (.*)$/.exec(hint) ?? [null, null, hint];
   const shape =
     "rounded-full px-4 py-1.5 text-xs font-medium tracking-[0.02em]";
   if (!key)
@@ -152,7 +153,8 @@ function Hint({ hint }: { hint: string }) {
       </span>
     );
   const press = () => {
-    if (key === "E") INPUT.use = true;
+    if (key === "J") SNATCH.press = true;
+    else if (key === "E") INPUT.use = true;
     else INPUT.alt = true;
   };
   return (
@@ -173,10 +175,11 @@ function Hint({ hint }: { hint: string }) {
 export default function Hints() {
   const hint = useCity((s) => s.walkHint);
   const alt = useCity((s) => s.walkAlt);
+  const snatch = useCrime((s) => s.snatch);
   const talking = useGuide((g) => g.open);
   const dicing = usePlay((s) => s.mode === "table");
   const touch = useTouch();
-  if ((!hint && !alt) || talking || dicing) return null;
+  if ((!hint && !alt && !snatch) || talking || dicing) return null;
   // What can be done is on the buttons (TouchControls.tsx): only words are left.
   if (touch)
     return hint && !/^[ER] · /.test(hint) ? (
@@ -186,6 +189,7 @@ export default function Hints() {
     ) : null;
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-24 flex flex-wrap justify-center gap-2 px-4">
+      {snatch && <Hint hint={`J · ${snatch}`} />}
       {hint && <Hint hint={hint} />}
       {alt && <Hint hint={alt} />}
     </div>

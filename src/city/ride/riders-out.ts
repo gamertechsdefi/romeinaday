@@ -11,6 +11,8 @@ export type RiderOut = {
   down: number;
   /** Which side of the horse they came off, 1 or -1. */
   off: 1 | -1;
+  /** The player has their horse: they are on foot from now on. */
+  taken: boolean;
 };
 export const RIDERS = { out: 0, all: [] as RiderOut[] };
 
@@ -21,7 +23,7 @@ export const RISES_S = 1.8;
 /** Off their horse, along (nx, nz). False if they are off it already. */
 export function unseat(i: number, nx: number, nz: number) {
   const r = RIDERS.all[i];
-  if (!r?.on || r.down > 0) return false;
+  if (!r?.on || r.taken || r.down > 0) return false;
   r.down = THROWN_S;
   r.off = nx * Math.cos(r.yaw) - nz * Math.sin(r.yaw) >= 0 ? 1 : -1;
   return true;

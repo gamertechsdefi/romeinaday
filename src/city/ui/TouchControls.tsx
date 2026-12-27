@@ -13,6 +13,7 @@ import { useHomePanel } from "../homes/state";
 import { lifeActions, useLife } from "../life/store";
 import { usePlay } from "../play/state";
 import { type HorseState, useHorse } from "../ride/horse";
+import { SNATCH } from "../ride/snatch";
 import { useCity } from "../state/store";
 import { useSwim } from "../swim/state";
 import { buzz, INPUT, releasePad, setTouch } from "../walk/input";
@@ -322,6 +323,7 @@ export default function TouchControls() {
   const hurt = useCrime((s) => s.health < HURT);
   const horse = useHorse();
   const steal = useCrime((s) => s.mark);
+  const snatch = useCrime((s) => s.snatch);
   const foe = useCrime((s) => s.foe);
   const danger = useCrime((s) => s.hostile || s.fight !== null);
   const armed = useArmed();
@@ -424,9 +426,26 @@ export default function TouchControls() {
       }
     : null;
 
+  // Something to ride, with or without somebody on it: one press has it.
+  const cart = !!snatch && /cart$/.test(snatch);
+  const seize: Does | null = snatch
+    ? {
+        id: snatch,
+        word: /^(Pull|Take the)/.test(snatch) ? "SNATCH" : "RIDE",
+        sub: cart ? "cart" : "horse",
+        sign: cart ? "wheel" : "horse",
+        label: snatch,
+        tone: snatch.startsWith("Get") ? "go" : "bad",
+        act: () => {
+          SNATCH.press = true;
+        },
+      }
+    : null;
   // What there is to do just here comes first, but for a fight.
   const lead =
-    (mine ? theft : null) ??
+    seize ??
+    // Theirs to take back; or somebody lies there, and won't feel it.
+    (mine || steal?.startsWith("Empty") ? theft : null) ??
     chief(here) ??
     chief(other) ??
     (horse === "near" ? ride : null);
@@ -554,7 +573,8 @@ export default function TouchControls() {
             second: block,
             upper: kick,
             upper2: dodge,
-            side: here ?? other ?? eat ?? ride,
+            // The best way out of a fight is on somebody's horse.
+            side: seize ?? here ?? other ?? eat ?? ride,
             far: theft ?? (here ? (other ?? eat) : other ? eat : null),
           }),
     };
@@ -564,7 +584,7 @@ export default function TouchControls() {
       big: lead,
       second: haste,
       upper: jump,
-      upper2: lead === here ? other : here,
+      upper2: lead === here ? other : (here ?? (lead === other ? null : other)),
       side: lead === theft ? beside : (theft ?? beside),
       // Whoever is beside it can be struck all the same.
       far: near && horse !== "riding" ? blow("") : null,
