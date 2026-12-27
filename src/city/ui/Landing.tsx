@@ -5,6 +5,7 @@ import { homeStart } from "../homes/plan";
 import { readHash } from "../lib/hash";
 import { useLife } from "../life/store";
 import { cityStop } from "../life/travel";
+import { EMPEROR, GAME } from "../names";
 import { city, useCity } from "../state/store";
 import { PLAYER } from "../walk/player";
 import { AccountLine } from "./Account";
@@ -52,10 +53,13 @@ function useArrival() {
 const primary =
   "w-full rounded bg-[var(--terracotta)] px-4 py-3 font-[family-name:var(--display)] text-sm font-bold tracking-[0.16em] text-[var(--parchment)] shadow-[0_2px_10px_rgba(181,83,44,0.35)] transition-opacity hover:opacity-90 disabled:opacity-60";
 
+const second =
+  "w-full rounded border border-[var(--terracotta)] px-4 py-2 font-[family-name:var(--display)] text-xs font-bold tracking-[0.12em] text-[var(--terracotta)] transition-colors hover:bg-[var(--terracotta)]/10 disabled:opacity-60 touch:min-h-11";
+
 /**
  * The front page, over the city itself: what this is and the ways in. It
  * stands over the player's own room, the visitor already on foot; the first
- * step (or Start walking) puts it away. Everything else (the sights, the
+ * step (or Explore Rome) puts it away. Everything else (the sights, the
  * market, the map) is found in the streets.
  */
 export default function Landing() {
@@ -63,6 +67,7 @@ export default function Landing() {
   const landing = useCity((s) => s.landing);
   const ready = useCity((s) => s.walkReady);
   const online = useLife((s) => s.status === "online");
+  const saved = useLife((s) => s.status === "online" && s.life !== null);
 
   if (!landing) return null;
 
@@ -78,25 +83,28 @@ export default function Landing() {
           className={`${card} overflow-y-auto rounded-xl px-6 py-6 sm:px-9 sm:py-9 short:px-6 short:py-4`}
         >
           <p className="font-[family-name:var(--display)] text-[0.68rem] tracking-[0.28em] text-[var(--terracotta)]">
-            URBS AETERNA · AD 320
+            AD 320
           </p>
           <h1
             id="landing-title"
-            className="mt-1 text-6xl tracking-[0.2em] text-[var(--ink)] sm:text-7xl short:text-4xl"
+            aria-label={GAME}
+            className="mt-1 text-[var(--ink)]"
           >
-            ROMA
+            {/* "Rome" on a line of its own, the rest as wide below it. */}
+            <span className="block text-6xl leading-none tracking-[0.2em] sm:text-7xl short:mr-2 short:inline short:text-3xl short:tracking-[0.1em]">
+              {GAME.split(" ")[0].toUpperCase()}
+            </span>{" "}
+            <span className="block text-[1.7rem] leading-tight tracking-[0.34em] text-[var(--terracotta)] sm:text-[2.05rem] short:inline short:text-3xl short:tracking-[0.1em]">
+              {GAME.split(" ").slice(1).join(" ").toUpperCase()}
+            </span>
           </h1>
-          <p className="mt-2 text-base italic sm:text-lg short:mt-0 short:text-sm text-[var(--ink-soft)]">
-            Rome wasn’t built in a day. Walk it in one.
+          <p className="mt-2 text-base italic sm:text-lg short:mt-1 short:text-sm text-[var(--ink-soft)]">
+            It wasn’t built in one. Walk it in one.
           </p>
           <p className="mt-4 text-sm leading-relaxed short:mt-2 short:text-xs text-[var(--ink)]">
-            The city as it stood under Constantine, street by street: the
-            Colosseum and the Forum, the baths and the aqueducts, and thousands
-            of people going about their day. You begin <strong>at home</strong>:
-            sweep it, eat, sleep, and furnish it as you earn. Then step out to
-            the {STATS[0][0]} sights of Rome, go up in the balloon by the
-            museum, or ask your guide: <strong>Xeus Augustus</strong>, the
-            emperor himself.
+            Race chariots, fight in the Colosseum, trade in the markets and fly
+            over it all. Your guide is the emperor himself:{" "}
+            <strong className="whitespace-nowrap">{EMPEROR}</strong>.
           </p>
           <dl className="mt-5 grid grid-cols-3 gap-2 max-sm:mt-4 short:hidden max-sm:[@media(max-height:700px)]:hidden border-y border-[var(--line)]/70 py-3 text-center">
             {STATS.map(([n, what]) => (
@@ -119,15 +127,27 @@ export default function Landing() {
               type="button"
               disabled={!ready}
               onClick={() => city.showLanding(false)}
-              className={primary}
+              // With a life to carry on, that comes first.
+              className={saved ? `${second} order-last` : primary}
             >
-              {ready ? "START WALKING" : "OPENING THE DOOR…"}
+              {ready
+                ? saved
+                  ? "JUST LOOK AROUND"
+                  : "EXPLORE ROME"
+                : "OPENING…"}
             </button>
             {/* A life needs the game server: offered only when it answers. */}
             <div className={online ? "" : "hidden"}>
               <LifeButtons />
-              <AccountLine />
+              <p
+                className={`mt-1 text-center text-xs text-[var(--ink-soft)] ${saved ? "hidden" : ""}`}
+              >
+                Work, earn and meet other players
+              </p>
             </div>
+          </div>
+          <div className={online ? "" : "hidden"}>
+            <AccountLine />
           </div>
 
           <KeyHelp className="mt-5 text-[0.7rem] text-[var(--ink-soft)] max-sm:hidden touch:hidden" />

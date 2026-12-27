@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { GAME } from "@/city/names";
 
 /** Put on a phone's home screen, the city opens without the browser's bars. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Roma · Urbs Aeterna",
-    short_name: "Roma",
-    description: "Walk the city of Rome as it stood in AD 320, in 3D.",
+    name: GAME,
+    short_name: GAME,
+    description: "Walk, work and race in the Rome of AD 320, in 3D.",
     start_url: "/",
     display: "standalone",
     display_override: ["fullscreen", "standalone"],

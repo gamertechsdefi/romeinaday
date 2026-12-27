@@ -114,11 +114,7 @@ export default function InfoPanel() {
             <button
               type="button"
               className={chip}
-              title={
-                living
-                  ? "Walk there: it takes the time, and tires you"
-                  : undefined
-              }
+              title={living ? "Takes time, and tires you" : undefined}
               onClick={() => {
                 city.close();
                 goTo(`landmark:${landmark.id}`);
@@ -180,7 +176,7 @@ export default function InfoPanel() {
               className={chip}
               onClick={() => city.overview()}
             >
-              Back to the overview
+              Overview
             </button>
             <span className="ml-auto text-[0.68rem] text-[var(--ink-soft)]">
               ← → for more

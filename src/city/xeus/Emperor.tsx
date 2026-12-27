@@ -23,7 +23,7 @@ import { ARENA_BOX, type BoxAt, CIRCUS_BOX } from "./place";
 import { HOST, XEUS } from "./state";
 
 /**
- * Xeus Augustus, wherever the player may meet him: receiving visitors in
+ * Xeus The Great, wherever the player may meet him: receiving visitors in
  * the museum, and in his box at the Colosseum and the Circus. He is made
  * when first needed, and only the nearest of him is ever drawn.
  */

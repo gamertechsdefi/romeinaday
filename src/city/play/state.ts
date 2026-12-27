@@ -198,7 +198,7 @@ export const startFight = (ring: RingId) =>
   once(async () => {
     const arms = armsNow();
     if (ring === "arena" && !arms.trained)
-      return note("First train with the gladiators, at the school next door");
+      return note("Train at the school next door first");
     let id = Math.floor(Date.now() / 1000);
     let level = ring === "school" ? 0 : levelFor(arms.won);
     if (living()) {
@@ -280,7 +280,7 @@ export const LINE = { x: 0, z: 0, yaw: 0, bite: 0, since: 0 };
 export const cast = (yaw: number) =>
   once(async () => {
     if (howMany(fishNow()) >= FULL)
-      return note("Your string is full: sell your fish first");
+      return note("No room for more: sell your fish");
     let bite = serverNow() + biteIn(Math.random()) * 1000;
     if (living()) {
       const a = await play({ do: "cast" });
@@ -315,7 +315,7 @@ export function reelIn() {
 export async function pull() {
   if (state.mode !== "line") return;
   if (!state.bite) {
-    note("Too soon: wait for the float to go under");
+    note("Too soon: wait for the float to dip");
     return reelIn();
   }
   set({ mode: null, bite: false });

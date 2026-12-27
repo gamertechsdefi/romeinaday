@@ -242,7 +242,7 @@ export function sports<P extends Who>(city: {
         if (why) return no(why);
         if (!byCircus(p.pos.x, p.pos.z))
           return no("The teams are kept at the Circus Maximus");
-        if (tired) return no("Too tired to hold four horses: rest first");
+        if (tired) return no("Too tired to drive: rest first");
         const e = enterRace(t);
         sport.drive = e;
         sport.fight = null;
@@ -258,7 +258,7 @@ export function sports<P extends Who>(city: {
             school ? "Practice is on the school's sand" : "Go to the Colosseum",
           );
         if (!school && !p.life.arms.trained)
-          return no("Train at the gladiators' school first");
+          return no("Train at the school first");
         if (tired) return no("Too tired to fight: rest first");
         const fight = {
           id: Math.floor(t / 1000),
@@ -366,7 +366,7 @@ export function sports<P extends Who>(city: {
         if (kind !== "fishing" && kind !== "boats")
           return no("The fish are off the quay and the landings");
         if (howMany(p.life.fish) >= FULL)
-          return no("Your string is full: sell your fish first");
+          return no("No room for more: sell your fish");
         sport.line = t + biteIn(Math.random()) * 1000;
         return yes({ bite: sport.line });
       }

@@ -6,10 +6,11 @@ import { homeStart } from "../homes/plan";
 import { HORSE } from "../ride/horse";
 import { requestWarp } from "../walk/warp";
 import {
+  armed,
   BANDAGE_HEALS,
   bindUp,
   buy,
-  EMPTY,
+  disarmed,
   ITEMS,
   type ItemId,
   sell,
@@ -24,6 +25,7 @@ import {
   COMES_ROUND,
   cellSeconds,
   DOWN_S,
+  deathTakes,
   HEAL_AFTER_S,
   HEALS,
   HEALTH,
@@ -51,10 +53,12 @@ const helpless = () => CRIME.dead > Date.now() || CRIME.downed > Date.now();
 
 function dies(by: string) {
   beaten(0);
-  died(by, crimeNow().purse, 0, DOWN_S);
+  const { purse } = crimeNow();
+  const sum = deathTakes(purse);
+  died(by, sum, DOWN_S);
   CRIME.heat = 0;
   HORSE.lent = false;
-  show({ health: 0, purse: 0, kit: EMPTY });
+  show({ health: 0, purse: purse - sum });
   later(DOWN_S, () => {
     show({ health: HEALTH });
     requestWarp(homeStart());
@@ -65,8 +69,12 @@ function jailed() {
   const seconds = cellSeconds(CRIME.heat);
   CRIME.heat = 0;
   HORSE.lent = false;
-  show({ purse: 0 });
+  const { kit } = crimeNow();
   downed(CARRIED_S);
+  if (armed(kit)) {
+    show({ kit: disarmed(kit) });
+    note("The watch has taken your weapons");
+  }
   later(CARRIED_S, () => {
     const cell = cellSpot(0);
     if (cell) requestWarp(cell);
@@ -76,7 +84,7 @@ function jailed() {
       const out = freeSpot();
       if (out) requestWarp(out);
       toCells(0);
-      note("Time served: you are free to go");
+      note("Time served: you are free");
     });
   });
 }

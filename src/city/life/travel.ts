@@ -16,10 +16,11 @@ import {
 } from "../districts/generateDistricts";
 import { homeStart, prayerDoor } from "../homes/plan";
 import { ACROSS, ARRIVE, toWorld } from "../swim/place";
+import { MARKETS } from "../trade/wares";
 import { SPAWN } from "../walk/player";
 import { groundAt } from "../world/heightfield";
 import type { Life } from "./model";
-import { BAKEHOUSE, placeById } from "./places";
+import { BAKEHOUSE, marketStop, placeById } from "./places";
 
 export type Destination = {
   id: string;
@@ -111,51 +112,63 @@ function city(): Destination[] {
   const stops: Destination[] = [
     {
       id: "artifact",
-      name: "Artifact, the museum",
+      name: "Artifact museum",
       group: "city",
       ...museumStart(),
     },
     {
       id: "balloon",
-      name: "The balloon, beside the museum",
+      name: "Balloon",
       group: "city",
       ...padSide(),
     },
     {
       id: "church",
-      name: "The church, on New Street",
+      name: "Church",
       group: "city",
       ...prayerDoor("church"),
     },
     {
       id: "mosque",
-      name: "The mosque, on New Street",
+      name: "Mosque",
       group: "city",
       ...prayerDoor("mosque"),
     },
     {
       id: "swimming",
-      name: "The swimming race, on the Tiber",
+      name: "Swimming race",
       group: "city",
       ...toWorld(ARRIVE.u, ARRIVE.v),
       yaw: ACROSS,
     },
     {
       id: "school",
-      name: "The gladiators' school, to train",
+      name: "Gladiators' school",
       group: "city",
       ...corner(RING.school),
     },
   ];
   // What there is to do by the river and in the streets.
   for (const [id, name] of [
-    ["boats:campus", "The boat landing, on the Campus Martius"],
-    ["fishing:0", "Fishing, off the Emporium quay"],
-    ["tavern:emporium", "Dice, at the Stork by the Emporium"],
-    ["tavern:colosseum", "Dice, at the Seven Sages by the Colosseum"],
+    ["boats:campus", "Boats: Campus Martius"],
+    ["fishing:0", "Fishing: Emporium quay"],
+    ["tavern:emporium", "Dice: the Stork, Emporium"],
+    ["tavern:colosseum", "Dice: the Seven Sages, Colosseum"],
   ]) {
     const p = placeById(id);
     if (p) stops.push({ id, name, group: "city", x: p.x, z: p.z, yaw: p.yaw });
+  }
+  for (const id of ["street", "emporium", "subura", "circus"] as const) {
+    const p = marketStop(id);
+    if (p)
+      stops.push({
+        id: `market:${id}`,
+        name: `Market: ${MARKETS[id].at}`,
+        group: "city",
+        x: p.x,
+        z: p.z,
+        yaw: p.yaw,
+      });
   }
   for (const l of LANDMARKS) {
     if (l.id === "colosseum") {
@@ -192,8 +205,8 @@ export function destinations(life: Life): Destination[] {
       : null,
     home(),
     life.room ? fromPlace(life.room.id, "Your rented room") : null,
-    fromPlace("measurers", "The Emporium quay"),
-    fromPlace(BAKEHOUSE, "The baker's by the Emporium"),
+    fromPlace("measurers", "Emporium quay"),
+    fromPlace(BAKEHOUSE, "Baker's, Emporium"),
   ];
   return [...own.filter((d): d is Destination => !!d), ...city()];
 }

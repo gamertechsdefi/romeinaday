@@ -44,7 +44,7 @@ function driving(): Look {
   if (t < OFF)
     return {
       title: "CHARIOT RACE",
-      line: `You drive for the ${team}, ${LAPS} laps. Off in ${Math.ceil(OFF - t)}`,
+      line: `You drive for the ${team} · ${LAPS} laps · Off in ${Math.ceil(OFF - t)}`,
       wind: 1,
     };
   const ahead = race.order.filter((i) => runAt(race, i, t) > d.s).length;
@@ -54,12 +54,12 @@ function driving(): Look {
     title: `${ORDINAL[ahead]} OF 4 · LAP ${lap} OF ${LAPS}`,
     line:
       d.slide > 0.35
-        ? "Too fast for the bend: you swing wide"
+        ? "Too fast: you swing wide"
         : d.knock > 0.5
           ? "Wheel to wheel! Steer clear"
           : lap === LAPS
-            ? "The last lap: to the white line"
-            : "The inside is the short way round",
+            ? "Last lap: to the white line"
+            : "The inside is shortest",
     cue: d.spent
       ? undefined
       : bend && d.v > bendPace(d.r) + 0.6
@@ -87,20 +87,20 @@ function fighting(): Look {
       ? fresh.by === "me"
         ? fresh.result === "hit"
           ? fresh.counts > 1
-            ? "A heavy hit! It counts twice"
+            ? "Heavy hit! It counts twice"
             : "A hit!"
           : fresh.result === "opened"
-            ? "His shield is out of the way!"
-            : "On his shield: wait for an opening, or kick it aside"
+            ? "His shield is down!"
+            : "Blocked: wait, or kick his shield"
         : fresh.result === "hit"
           ? "He got through"
           : fresh.result === "away"
-            ? "Out of his reach: now!"
-            : "Blocked: now he is open!"
+            ? "He missed: strike now!"
+            : "Blocked: strike now!"
       : t < 3
-        ? `First to ${fight.to} hits. Hold your shield up as his arm comes down`
+        ? `First to ${fight.to} hits. Shield up when he swings`
         : t > TIME - 15
-          ? `The umpire counts: ${Math.max(0, Math.ceil(TIME - t))}`
+          ? `Time running out: ${Math.max(0, Math.ceil(TIME - t))}`
           : "Watch his sword arm",
     // Called out in practice, and in one's first fights.
     cue:
@@ -171,12 +171,12 @@ function Drove({ of }: { of: NonNullable<Playing["drove"]> }) {
       }}
     >
       {place === null
-        ? "The judges confer"
+        ? "The judges confer…"
         : prize > 0
           ? `${place === 1 ? "The palm is yours, and" : "Your share is"} ${prize} denarii`
           : place < 4
-            ? "Well driven! You have had today's prize already"
-            : "Whip them on the straights, and hold them in before a bend"}
+            ? "Well driven! Today's prize is already yours"
+            : "Whip on the straights, hold in before bends"}
     </Result>
   );
 }
@@ -194,16 +194,16 @@ function Fought({ of }: { of: NonNullable<Playing["fought"]> }) {
       }}
     >
       {of.prize === null
-        ? "The umpire confers"
+        ? "The umpire confers…"
         : school
           ? of.won
-            ? "The trainer lowers his sword: you are ready for the Colosseum"
-            : "Wait for his blow, shield up, and strike straight after"
+            ? "You are ready for the Colosseum"
+            : "Block his blow, then strike at once"
           : of.won
             ? of.prize > 0
-              ? `${of.foe} raises a finger, and is let go. ${of.prize} denarii are yours`
-              : `${of.foe} is let go. Three wins a day are paid for`
-            : "You raise a finger, and Xeus lets you go with honour"}
+              ? `${of.foe} yields. ${of.prize} denarii are yours`
+              : `${of.foe} yields. Only three wins a day are paid`
+            : "Xeus spares you, with honour"}
     </Result>
   );
 }

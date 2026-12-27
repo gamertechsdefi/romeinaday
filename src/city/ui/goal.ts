@@ -46,7 +46,7 @@ export function currentGoal(): Goal | null {
   const { life, living } = getLife();
   if (life && living) {
     const o = objective(life, c.hour, PLAYER.x, PLAYER.z);
-    const text = byTouch() ? o.text.replace(" (T to travel)", "") : o.text;
+    const text = byTouch() ? o.text.replace(/ \([FT]\)$/, "") : o.text;
     return { text, place: o.place, kind: "life" };
   }
   const sight = nextSight(c.discovered, PLAYER.x, PLAYER.z);
@@ -54,7 +54,7 @@ export function currentGoal(): Goal | null {
     const at = landmarkSpot(sight.id);
     if (at)
       return {
-        text: `Find ${sight.english} (${c.discovered.length}/${LANDMARKS.length} sights)`,
+        text: `Find ${sight.english}`,
         place: at,
         kind: "sight",
       };

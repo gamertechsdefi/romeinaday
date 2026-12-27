@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { bleed } from "../fx/blood";
 import { getLife } from "../life/store";
+import type { Goods } from "../trade/wares";
 import { PLAYER } from "../walk/player";
 import { EMPTY, type Kit } from "./kit";
 import { fades, HEAT, hotter, slain, TAKE_BACK_S } from "./rules";
@@ -99,8 +100,10 @@ export type Shown = {
   foe: string | null;
   /** Someone is fighting them: the watch, or a passer-by who hits back. */
   hostile: boolean;
-  /** The bag, or an armourer's counter, is open. */
-  panel: "bag" | "shop" | null;
+  /** The bag, or an armourer's counter, or a market stall, is open; and
+   * which stall, by place. */
+  panel: "bag" | "shop" | "stall" | null;
+  stall: string | null;
   /** The one last struck, and what health they have left. */
   fight: { name: string; left: number } | null;
   /** This player's own, 0..100. */
@@ -108,7 +111,10 @@ export type Shown = {
   /** A visitor's own money: gone when the visit ends. */
   purse: number;
   kit: Kit;
-  died: { by: string; denarii: number; bread: number } | null;
+  /** And their goods, and what they have sold of them (trade/wares.ts). */
+  goods: Goods;
+  sold: Goods;
+  died: { by: string; denarii: number } | null;
 };
 const NONE: Shown = {
   stars: 0,
@@ -126,10 +132,13 @@ const NONE: Shown = {
   foe: null,
   hostile: false,
   panel: null,
+  stall: null,
   fight: null,
   health: 100,
   purse: 0,
   kit: EMPTY,
+  goods: {},
+  sold: {},
   died: null,
 };
 let shown = NONE;
@@ -250,7 +259,7 @@ export function cool(dt: number) {
   }
   if (!CRIME.seen && Date.now() - CRIME.at > HEAT.calm * 1000) {
     CRIME.heat = Math.max(0, CRIME.heat - fades(CRIME.heat) * dt);
-    if (CRIME.heat === 0) note("The watch gives up looking for you");
+    if (CRIME.heat === 0) note("You lost the watch");
   }
 }
 
@@ -266,14 +275,9 @@ export const earn = (n: number) => show({ purse: shown.purse + n });
 export const setHealth = (health: number) => show({ health });
 
 /** Killed: nothing to be done until waking at home. */
-export function died(
-  by: string,
-  denarii: number,
-  bread: number,
-  seconds: number,
-) {
+export function died(by: string, denarii: number, seconds: number) {
   CRIME.dead = Date.now() + seconds * 1000;
   calmDown();
-  show({ died: { by, denarii, bread }, hand: null, fight: null });
+  show({ died: { by, denarii }, hand: null, fight: null });
   setTimeout(() => show({ died: null }), seconds * 1000 + 400);
 }

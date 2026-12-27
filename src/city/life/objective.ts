@@ -25,14 +25,14 @@ export function objective(
   if (life.hunger < 35) {
     if (life.bread > 0) return { text: "Hungry: eat a loaf (F)", place: null };
     return {
-      text: "Hungry: buy bread",
+      text: "Hungry: buy a loaf",
       place:
         life.trade === "baker" ? placeById(BAKEHOUSE) : nearest("bakery", x, z),
     };
   }
   if (life.carrying)
     return {
-      text: "Carry the sack to the measurers",
+      text: "Take the sack to the measurers",
       place: placeById("measurers"),
     };
   if (life.basket)
@@ -42,7 +42,7 @@ export function objective(
     };
   if (hour >= BEDTIME) {
     return {
-      text: off(home) > FAR ? "Go home to bed (T to travel)" : "Go home to bed",
+      text: off(home) > FAR ? "Go home to bed (T)" : "Go home to bed",
       place: home,
     };
   }
@@ -53,7 +53,7 @@ export function objective(
         place: placeById(BAKEHOUSE),
       };
     return {
-      text: "The baking is done: the afternoon is yours (T to travel)",
+      text: "Deliveries done: the day is yours",
       place: home,
     };
   }
@@ -62,12 +62,12 @@ export function objective(
     return {
       text:
         off(measurers) > FAR
-          ? "Find work at the Emporium (T to travel)"
-          : "Ask the measurers for work, or the baker",
+          ? "Find work at the Emporium (T)"
+          : "Ask the measurers for work",
       place: measurers,
     };
   }
   if (quayOpen(hour))
     return { text: "Fetch a sack from the barges", place: placeById("barges") };
-  return { text: "The barges are done for the day", place: home };
+  return { text: "Work is done: the day is yours", place: home };
 }

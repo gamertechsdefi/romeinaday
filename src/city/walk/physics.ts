@@ -47,6 +47,20 @@ const JUMP_SPEED = 4.2;
 const STEP_HEIGHT = 0.45;
 /** Down slopes and stairs, keep to the ground rather than hopping off it. */
 const SNAP = 0.5;
+/** The steepest that can be walked up, degrees. */
+const CLIMBS = 50;
+/**
+ * What a run-up is worth, from none (`from` metres a second) to all of it
+ * (`to`): so many more degrees of slope, and so much more height to a step.
+ */
+const RUN_UP = {
+  foot: { from: 2, to: 4.4, slope: 10, step: 0.15 },
+  horse: { from: 3, to: 9, slope: 15, step: 0.4 },
+};
+/** Uphill of this rise a metre, even a run-up is slowed. */
+const HARD_GOING = 0.7;
+/** How high the eye is that looks for what is in the way. */
+const EYE = 1.1;
 /** How long a step's height is held while crossing onto it. */
 const STEP_HOLD = 0.3;
 /** With a horse, or hands full, the river is waded to about knee deep. */
@@ -114,8 +128,8 @@ export function createWalk(
   // (0.21): steps are climbed by stepUp() below instead.
   controller.disableAutostep();
   controller.enableSnapToGround(SNAP);
-  controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
-  controller.setMinSlopeSlideAngle((60 * Math.PI) / 180);
+  controller.setMaxSlopeClimbAngle((CLIMBS * Math.PI) / 180);
+  controller.setMinSlopeSlideAngle((66 * Math.PI) / 180);
   controller.setSlideEnabled(true);
 
   const sources = collectSources(scene);
@@ -242,12 +256,59 @@ export function createWalk(
 
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
 
+  /** 0..1: how much of a run-up this speed is. */
+  const runUp = (speed: number) => {
+    const { from, to } = radius === RADIUS ? RUN_UP.foot : RUN_UP.horse;
+    return Math.min(1, Math.max(0, (speed - from) / (to - from)));
+  };
+  /** How high a step can be taken at this speed. */
+  const stepAt = (speed: number) =>
+    STEP_HEIGHT +
+    runUp(speed) * (radius === RADIUS ? RUN_UP.foot : RUN_UP.horse).step;
+
+  /** The top of what is under (x, z), from `up` above y to `down` below. */
+  function under(x: number, y: number, z: number, up: number, down: number) {
+    ray.origin = { x, y: y + up, z };
+    ray.dir = { x: 0, y: -1, z: 0 };
+    const hit = world.castRay(
+      ray,
+      up + down,
+      true,
+      undefined,
+      undefined,
+      player,
+    );
+    return hit ? y + up - hit.timeOfImpact : null;
+  }
+
+  /**
+   * How steeply the ground goes up ahead, metres a metre: 0 on the level,
+   * downhill, before a step, and where it is too steep for `most`.
+   */
+  function uphill(ux: number, uz: number, most: number) {
+    const { x, y, z } = state;
+    const here = under(x, y, z, 0.6, 0.8);
+    if (here === null) return 0;
+    let last = here;
+    let least = Number.POSITIVE_INFINITY;
+    // Rising all the way, and evenly: a slope, not a step.
+    for (const d of [0.25, 0.5, 0.75]) {
+      const next = under(x + ux * d, last, z + uz * d, 0.7, 0.4);
+      if (next === null) return 0;
+      const rise = (next - last) / 0.25;
+      if (rise > most) return 0;
+      least = Math.min(least, rise);
+      last = next;
+    }
+    return least > 0.03 ? (last - here) / 0.75 : 0;
+  }
+
   /**
    * Is there a step ahead, along (ux, uz)? Rise by up to a step's height,
    * reach over the edge by a capsule's radius, and settle onto what is there.
    * Returns how high it is, or null for a wall (or nothing higher).
    */
-  function stepAhead(ux: number, uz: number) {
+  function stepAhead(ux: number, uz: number, most: number) {
     const start = player.translation();
     const at = (x: number, y: number, z: number) =>
       player.setTranslation({ x, y, z });
@@ -256,7 +317,7 @@ export function createWalk(
     try {
       controller.computeColliderMovement(player, {
         x: 0,
-        y: STEP_HEIGHT,
+        y: most,
         z: 0,
       });
       const up = controller.computedMovement().y;
@@ -279,7 +340,7 @@ export function createWalk(
       const down = controller.computedMovement().y;
       if (!controller.computedGrounded()) return null;
       const rise = up + down;
-      return rise > 0.02 && rise <= STEP_HEIGHT + 0.01 ? rise : null;
+      return rise > 0.02 && rise <= most + 0.01 ? rise : null;
     } finally {
       at(start.x, start.y, start.z);
       controller.enableSnapToGround(SNAP);
@@ -389,15 +450,31 @@ export function createWalk(
 
       const wasGrounded = state.grounded || holding;
       const want = { x: intent.vx * dt, y: state.vy * dt, z: intent.vz * dt };
+      const pace = Math.hypot(intent.vx, intent.vz);
+      const keen = runUp(pace);
+      const kinds = radius === RADIUS ? RUN_UP.foot : RUN_UP.horse;
+      const most = ((CLIMBS + kinds.slope * keen) * Math.PI) / 180;
+      controller.setMaxSlopeClimbAngle(most);
+      // Up a slope they go along it, instead of into it and sliding off.
+      const slope =
+        wasGrounded && !holding && state.vy <= 0 && pace > 0.3
+          ? uphill(intent.vx / pace, intent.vz / pace, Math.tan(most))
+          : 0;
+      if (slope > 0) {
+        const k = 1 / (1 + 0.6 * Math.max(0, slope - HARD_GOING));
+        want.x *= k;
+        want.z *= k;
+        want.y = pace * k * slope * dt;
+      }
       controller.computeColliderMovement(player, want);
       let m = { ...controller.computedMovement() };
-      state.grounded = controller.computedGrounded() || holding;
+      state.grounded = controller.computedGrounded() || holding || slope > 0;
       if (holding) controller.enableSnapToGround(SNAP);
 
       // Held up by something low (a step, a kerb): climb onto it.
       const wanted = Math.hypot(want.x, want.z);
       if (wasGrounded && wanted > 1e-4 && Math.hypot(m.x, m.z) < wanted * 0.6) {
-        const rise = stepAhead(want.x / wanted, want.z / wanted);
+        const rise = stepAhead(want.x / wanted, want.z / wanted, stepAt(pace));
         if (rise !== null) {
           const start = player.translation();
           player.setTranslation({ x: start.x, y: start.y + rise, z: start.z });
@@ -476,6 +553,55 @@ export function createWalk(
       return hit ? hit.timeOfImpact : max;
     },
 
+    /**
+     * How far the way is clear for someone standing at (ox, feet, oz) and
+     * going along (ux, uz), up to `max`: over whatever slopes and steps they
+     * could climb at `speed`, to the first thing they could not.
+     */
+    way(
+      ox: number,
+      feet: number,
+      oz: number,
+      ux: number,
+      uz: number,
+      max: number,
+      speed: number,
+    ) {
+      const step = stepAt(speed);
+      const kinds = radius === RADIUS ? RUN_UP.foot : RUN_UP.horse;
+      const steepest = Math.cos(
+        ((CLIMBS + kinds.slope * runUp(speed)) * Math.PI) / 180,
+      );
+      let gone = 0;
+      let y = feet + EYE;
+      for (let i = 0; i < 30 && gone < max; i++) {
+        ray.origin = { x: ox + ux * gone, y, z: oz + uz * gone };
+        ray.dir = { x: ux, y: 0, z: uz };
+        const hit = world.castRayAndGetNormal(
+          ray,
+          max - gone,
+          true,
+          undefined,
+          undefined,
+          player,
+        );
+        if (!hit) return max;
+        const at = gone + hit.timeOfImpact;
+        const past = at + 0.35;
+        // What is met is the hillside itself, or a step in it, or a wall.
+        const top = under(ox + ux * past, y, oz + uz * past, 1, 1.4);
+        if (top === null) return at;
+        if (Math.abs(hit.normal.y) < steepest) {
+          const near = at - 0.15;
+          const foot = under(ox + ux * near, y, oz + uz * near, 0, 3);
+          if (foot === null || top - foot > step) return at;
+        }
+        gone = past;
+        y = top + EYE;
+      }
+      return Math.min(gone, max);
+    },
+
     /** Whether what is solid at (x, z) has been built yet. */
     built(x: number, z: number) {
       if (!regions.has(key(Math.floor(x / REGION), Math.floor(z / REGION))))
@@ -490,17 +616,7 @@ export function createWalk(
      * on pavements and steps.
      */
     floor(x: number, y: number, z: number, up = 1.2, down = 2.5) {
-      ray.origin = { x, y: y + up, z };
-      ray.dir = { x: 0, y: -1, z: 0 };
-      const hit = world.castRay(
-        ray,
-        up + down,
-        true,
-        undefined,
-        undefined,
-        player,
-      );
-      return hit ? y + up - hit.timeOfImpact : null;
+      return under(x, y, z, up, down);
     },
 
     /**

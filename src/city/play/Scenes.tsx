@@ -8,6 +8,7 @@ import Balloons from "../balloon/Balloons";
 import { BATHS } from "../baths/plan";
 import { landings } from "../boat/place";
 import { HOME, toWorld, VICUS } from "../homes/plan";
+import Markets from "../trade/Markets";
 import type { Walk } from "../walk/physics";
 import { PLAYER } from "../walk/player";
 import Stalls from "./Stalls";
@@ -71,6 +72,7 @@ export default function Scenes({ walk }: { walk: Walk }) {
   return (
     <>
       <Stalls walk={walk} />
+      <Markets walk={walk} />
       <StreetBoards walk={walk} />
       <Balloons walk={walk} />
       <Suspense fallback={null}>{near.street && <Street />}</Suspense>

@@ -81,8 +81,8 @@ function Recovery({ code }: { code: string }) {
   return (
     <Dialog title="KEEP THIS CODE">
       <p className="mt-2 leading-relaxed">
-        If you forget your password, this code is the only way back in. Write it
-        down or save it somewhere safe: it won’t be shown again.
+        This code is the only way back in if you forget your password. Keep it
+        somewhere safe: it won’t be shown again.
       </p>
       <output className="mt-3 block select-all rounded border border-[var(--terracotta)]/50 bg-[var(--parchment)] px-3 py-3 text-center font-mono text-base font-semibold tracking-wider">
         {code}
@@ -105,7 +105,7 @@ function Recovery({ code }: { code: string }) {
           className={primary}
           onClick={() => lifeActions.showAccount(null)}
         >
-          I HAVE KEPT IT
+          I SAVED IT
         </button>
       </div>
     </Dialog>
@@ -149,15 +149,14 @@ function AccountForm({ start }: { start: "save" | "signIn" }) {
     <Dialog title={TITLES[mode]}>
       <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-soft)]">
         {mode === "save"
-          ? "Choose a name and password to carry on this life on any phone or computer. No email needed."
+          ? "Pick a name and password to play this life on any device. No email needed."
           : mode === "signIn"
-            ? "Carry on the life you saved."
-            : "Enter the recovery code you were given, and choose a new password."}
+            ? "Carry on a saved life."
+            : "Enter your recovery code and a new password."}
       </p>
       {guestLife && mode !== "save" && (
         <p className="mt-2 rounded border border-[#8e2f25]/40 bg-[#8e2f25]/10 px-2.5 py-1.5 text-xs text-[#8e2f25]">
-          The life on this device isn’t saved. Signing in to another account
-          loses it.
+          The life on this device isn’t saved. Signing in loses it.
         </p>
       )}
       <form onSubmit={submit} className="mt-3 grid grid-cols-1 gap-3">
@@ -212,7 +211,7 @@ function AccountForm({ start }: { start: "save" | "signIn" }) {
           className={`${quiet} mt-3`}
           onClick={() => turnTo("recover")}
         >
-          Forgotten your password?
+          Forgot your password?
         </button>
       )}
       {mode === "recover" && (
@@ -221,7 +220,7 @@ function AccountForm({ start }: { start: "save" | "signIn" }) {
           className={`${quiet} mt-3`}
           onClick={() => turnTo("signIn")}
         >
-          Back to signing in
+          Back to sign in
         </button>
       )}
     </Dialog>
@@ -236,8 +235,8 @@ export default function Account() {
     return (
       <Dialog title="PLAYING ELSEWHERE">
         <p className="mt-2 leading-relaxed">
-          Your life has been opened in another tab or on another device. It can
-          only be lived in one place at a time.
+          Your life is open in another tab or on another device. You can only
+          play it in one place at a time.
         </p>
         <div className="mt-4 flex">
           <button
@@ -245,7 +244,7 @@ export default function Account() {
             className={primary}
             onClick={() => lifeActions.playHere()}
           >
-            PLAY HERE INSTEAD
+            PLAY HERE
           </button>
         </div>
       </Dialog>

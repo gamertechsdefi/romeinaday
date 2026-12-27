@@ -65,7 +65,7 @@ export default function PersonCard() {
           {following ? "Stop following" : "Follow"}
         </button>
         <span className="text-[0.65rem] text-[var(--ink-soft)]">
-          A person of the time, not a historical figure
+          Imagined, but true to the time
         </span>
       </div>
     </aside>

@@ -14,6 +14,7 @@ import {
   SECONDS_PER_HOUR,
   type WorldTime,
 } from "../life/clock";
+import { EMPEROR } from "../names";
 import { FIRST_HOUR } from "../world/sun";
 import { FINISH_X } from "./place";
 
@@ -402,7 +403,7 @@ export function raceCaption(race: Race, t: number): [string, string] {
   if (t < OFF)
     return [
       "CHARIOT RACE",
-      "The teams wait at the gates for Xeus Augustus to drop the cloth",
+      `At the gates, waiting for ${EMPEROR} to drop the cloth`,
     ];
   const end = race.home[race.order[0]];
   if (t >= end)

@@ -28,7 +28,7 @@ function look(): Look {
   if (t < 0)
     return {
       title: "SWIMMING RACE",
-      line: `Over to the red floats and back. Off in ${Math.ceil(-t)}`,
+      line: `To the red floats and back · Off in ${Math.ceil(-t)}`,
     };
   const u = Math.min(LENGTH, Math.max(0, race.u));
   const done = race.turned ? LENGTH * 2 - u : u;
@@ -144,10 +144,10 @@ export default function SwimHud() {
               {result.prize > 0
                 ? `The prize is ${result.prize} denarii`
                 : result.place === null
-                  ? "The judges confer"
+                  ? "The judges confer…"
                   : result.place <= 3
-                    ? "Well swum! You have had today's prize already"
-                    : "The first three win a prize: save some breath for the way home"}
+                    ? "Well swum! Today's prize is already yours"
+                    : "The first three win. Save breath for the way back"}
               {result.best && ". Your best time yet!"}
             </p>
             <button

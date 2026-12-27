@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { openPanel, useCrime } from "../crime/state";
 import { lifeActions, useLife } from "../life/store";
+import { GAME } from "../names";
 import { city, useCity } from "../state/store";
 import { useSwim } from "../swim/state";
 import { STROKE } from "../swim/stroke";
@@ -241,7 +242,7 @@ function Menu() {
         <Sheet titleId="menu-title" onClose={() => setOpen(false)}>
           <div className="flex items-center justify-between gap-2">
             <h2 id="menu-title" className="truncate tracking-[0.14em]">
-              {living && name ? name.toUpperCase() : "ROMA"}
+              {living && name ? name.toUpperCase() : GAME.toUpperCase()}
             </h2>
             <button
               type="button"

@@ -15,6 +15,7 @@ import { FISH, howMany, worth } from "../fish/rules";
 import { lifeActions, useLife } from "../life/store";
 import { fishNow } from "../play/state";
 import Sheet from "./Sheet";
+import { GoodsHeld } from "./StallPanel";
 import { chip } from "./styles";
 import { Purse } from "./Vitals";
 
@@ -45,7 +46,8 @@ export default function Bag() {
   const purse = useCrime((s) => s.purse);
   const kitHere = useCrime((s) => s.kit);
   const health = useCrime((s) => s.health);
-  if (!panel) return null;
+  const goodsHere = useCrime((s) => s.goods);
+  if (panel !== "bag" && panel !== "shop") return null;
   const kit = living && life ? life.kit : kitHere;
   const denarii = living && life ? life.denarii : purse;
   const bread = living && life ? life.bread : 0;
@@ -128,7 +130,7 @@ export default function Bag() {
             <span className="min-w-0 flex-1">
               <span className="font-semibold">Your fists</span>
               <span className="block text-xs text-[var(--ink-soft)]">
-                Always to hand
+                Always with you
               </span>
             </span>
             <button
@@ -215,15 +217,21 @@ export default function Bag() {
                 .map((n, i) => (n ? `${n} ${FISH[i].name}` : ""))
                 .filter(Boolean)
                 .join(", ")}
-              . Worth {worth(fish)} d to the fishmonger on the Emporium quay
+              . The fishmonger pays {worth(fish)} d
             </span>
           </div>
         )}
+        {!shop && <GoodsHeld goods={living && life ? life.goods : goodsHere} />}
+        {!shop && living && life && life.shares.length > 0 && (
+          <p className="py-1.5 text-xs">
+            A partner in {life.shares.length}{" "}
+            {life.shares.length === 1 ? "stall" : "stalls"}, paid every night.
+          </p>
+        )}
         {!shop && (
           <p className="mt-2 text-xs italic text-[var(--ink-soft)]">
-            Armourers trade by the Colosseum, the Circus and the Emporium: look
-            for the crossed blades on the map. All of this is lost if you are
-            robbed or killed.
+            Armourers are the crossed blades on the map. Robbers take
+            everything, the watch only weapons, death a quarter of your coins.
           </p>
         )}
       </div>

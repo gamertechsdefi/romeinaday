@@ -23,6 +23,8 @@ import { CELL } from "../districts/generateDistricts";
 import { circusRow } from "../landmarks/circusPlan";
 import { PALI as LUDUS_PALI, SAND as LUDUS_SAND } from "../landmarks/ludusPlan";
 import { hashCell, mulberry32, type Pt, toWorld } from "../lib/geo";
+import { stallPlaces } from "../life/places";
+import type { TradeId } from "../trade/wares";
 import {
   groundAt,
   hilliness,
@@ -68,6 +70,23 @@ function weighted<T extends string>(table: [T, number][], rng: Rng): T {
   return table[0][0];
 }
 
+/** Who stands behind each trade's counter. */
+const KEEPERS: Record<TradeId, RoleId> = {
+  grocer: "greengrocer",
+  butcher: "shopkeeper",
+  merchant: "shopkeeper",
+  spicer: "shopkeeper",
+  potter: "shopkeeper",
+  draper: "shopkeeper",
+  glazier: "shopkeeper",
+  smith: "shopkeeper",
+  cook: "innkeeper",
+  barber: "barber",
+  banker: "banker",
+};
+/** How far behind the customer's place the keeper stands (trade/Markets.tsx). */
+const KEEPER_BACK = 1.72;
+
 const footprint = (id: string) =>
   FOOTPRINTS.find((f) => f.id === id) as Footprint;
 
@@ -85,6 +104,8 @@ export function generatePeople() {
     start: number;
     end: number;
     rank?: number;
+    /** 0 for those never thinned out on slower devices. */
+    lod?: number;
     yMin?: number;
     lift?: number;
     load?: boolean;
@@ -126,7 +147,7 @@ export function generatePeople() {
       skin: Math.min(5, Math.floor((rng() + rng()) * 3)),
       load: s.load ?? false,
       female,
-      lod: rng(),
+      lod: Math.min(rng(), s.lod ?? 1),
       faction: s.faction,
     });
   };
@@ -680,6 +701,83 @@ export function generatePeople() {
       end: 16.5,
       rank: rng() * 0.3,
       lift: LUDUS_SAND,
+    });
+  }
+
+  /* ------------------------------------------------------- the markets */
+
+  const SHOPPERS: [RoleId, number][] = [
+    ["servant", 14],
+    ["matron", 7],
+    ["idler", 5],
+    ["traveller", 5],
+    ["water", 2],
+    ["scribe", 2],
+    ["soldier", 2],
+    ["mason", 3],
+    ["spinner", 5],
+  ];
+  const stalls = stallPlaces();
+  for (const [k, p] of stalls.entries()) {
+    if (!p.stall) continue;
+    const s = Math.sin(p.yaw);
+    const c = Math.cos(p.yaw);
+    /** So far to the side of whoever is served, and towards the counter. */
+    const by = (side: number, on: number): Pt => [
+      p.x + c * side + s * on,
+      p.z - s * side + c * on,
+    ];
+    const back = by((rng() - 0.5) * 0.7, KEEPER_BACK);
+    add({
+      role: KEEPERS[p.stall.trade],
+      a: back,
+      b: [back[0] - s * 0.1, back[1] - c * 0.1],
+      speed: 0,
+      group: GROUP.street,
+      start: 6.4,
+      end: 18.6 + rng() * 0.5,
+      rank: 0,
+      lod: 0,
+    });
+    // Some at the counter, to either side: the middle is left for the player.
+    for (const side of [-1, 1]) {
+      if (rng() < 0.35) continue;
+      const at = by(side * (0.85 + rng() * 0.4), 0.05 + rng() * 0.25);
+      const [start, end] = hours();
+      add({
+        role: weighted(SHOPPERS, rng),
+        a: at,
+        b: [at[0] + s * 0.1, at[1] + c * 0.1],
+        speed: 0,
+        group: GROUP.street,
+        start,
+        end,
+      });
+    }
+    // And others going from one stall to the next, or bringing the goods.
+    const next = stalls
+      .slice(k + 1)
+      .find(
+        (o) =>
+          o.stall?.market === p.stall?.market &&
+          Math.hypot(o.x - p.x, o.z - p.z) < 60,
+      );
+    if (!next) continue;
+    const from = by((rng() - 0.5) * 2, -1.1 - rng());
+    const to: Pt = [
+      next.x - Math.sin(next.yaw) * 1.4,
+      next.z - Math.cos(next.yaw) * 1.4,
+    ];
+    const brings = rng() < 0.3;
+    add({
+      role: brings ? "porter" : weighted(SHOPPERS, rng),
+      a: from,
+      b: to,
+      speed: 0.7 + rng() * 0.4,
+      group: GROUP.street,
+      start: 6.4 + rng() * 1.5,
+      end: 16 + rng() * 2.5,
+      load: brings,
     });
   }
 

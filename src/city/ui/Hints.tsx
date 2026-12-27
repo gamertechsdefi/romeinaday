@@ -40,16 +40,22 @@ const KEYS = [
   ["Q", "ask Xeus"],
 ] as const;
 
+/** And, in a life. */
+const LIVING = [
+  ["F", "eat"],
+  ["T", "travel"],
+] as const;
+
 /** What the keys do in the middle of something. */
 const DRIVING = [
-  ["A D", "steer in and out"],
-  ["Shift", "whip them on"],
-  ["S", "hold them in"],
+  ["A D", "steer"],
+  ["Shift", "whip"],
+  ["S", "hold in"],
 ] as const;
 const FIGHTING = [
-  ["Space", "hold your shield up"],
+  ["Space", "shield"],
   ["X", "strike (hold: heavy)"],
-  ["C", "kick his shield aside"],
+  ["C", "kick shield"],
   ["Z", "dodge"],
   ["W A S D", "step"],
 ] as const;
@@ -74,7 +80,7 @@ const FLYING = [
   ["Shift", "come down"],
   ["W A S D", "steer"],
   ["Drag", "look"],
-  ["Scroll", "nearer or farther"],
+  ["Scroll", "zoom"],
   ["M", "map"],
 ] as const;
 
@@ -84,12 +90,14 @@ export function KeyHelp({ className = "" }: { className?: string }) {
   const aloft = usePlay((s) => s.aloft);
   const horse = useHorse();
   const steal = useCrime((s) => s.mark);
+  const living = useLife((s) => s.living);
   const wet = useSwim((s) => s.wet);
+  const all = living ? [...KEYS, ...LIVING] : KEYS;
   const base =
     horse === "none" || horse === "indoors"
-      ? KEYS
+      ? all
       : [
-          ...KEYS,
+          ...all,
           [
             "H",
             horse === "riding"

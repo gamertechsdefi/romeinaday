@@ -4,6 +4,7 @@
  * server from where it last saw the player (and by the browser, for hints).
  */
 import { roomIn } from "../homes/plan";
+import type { Prices } from "../trade/wares";
 import {
   type Basket,
   basketPay,
@@ -36,7 +37,7 @@ export function contextAt(
   x: number,
   z: number,
   time: { day: number; hour: number },
-  wheatIndex: number,
+  index: Prices,
 ): Context {
   // On New Street: their own home, or a house of prayer.
   const room = roomIn(x, z);
@@ -46,7 +47,9 @@ export function contextAt(
   return {
     day: time.day,
     hour: time.hour,
-    wheatIndex,
+    wheatIndex: index.wheat ?? 1,
+    index,
+    stall: room ? undefined : place?.stall,
     place: room ?? home,
     placeId: room === "home" ? HOME_ID : place?.id,
     bakehouse: BAKEHOUSE,

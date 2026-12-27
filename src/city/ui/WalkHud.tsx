@@ -7,10 +7,12 @@ import { readHash, writeHash } from "../lib/hash";
 import { useLife } from "../life/store";
 import { city, useCity } from "../state/store";
 import { useTouch } from "../walk/input";
+import { useGuide } from "../xeus/guide";
 import Bag from "./Bag";
 import GoalPointer from "./GoalPointer";
 import Hints, { KeyHelp } from "./Hints";
 import PhoneHud from "./PhoneHud";
+import StallPanel from "./StallPanel";
 import { card, chip } from "./styles";
 import { Purse, Vital } from "./Vitals";
 
@@ -74,6 +76,7 @@ export default function WalkHud() {
   const landing = useCity((s) => s.landing);
   const living = useLife((s) => s.living);
   const touch = useTouch();
+  const talking = useGuide((g) => g.open);
 
   useEffect(() => {
     if (readHash("walk") !== null) city.walk(true);
@@ -89,9 +92,10 @@ export default function WalkHud() {
       {ready && !living && !touch && <Quest />}
       {ready && <Hints />}
       {ready && <Bag />}
+      {ready && <StallPanel />}
       {ready ? (
         <div
-          className={`${card} pointer-events-none absolute bottom-6 left-6 rounded-lg px-3 py-2 text-xs text-[var(--ink-soft)] max-sm:hidden touch:hidden`}
+          className={`${card} pointer-events-none absolute bottom-6 left-6 rounded-lg px-3 py-2 text-xs text-[var(--ink-soft)] max-sm:hidden touch:hidden ${talking ? "hidden" : ""}`}
         >
           <KeyHelp />
         </div>
@@ -99,7 +103,7 @@ export default function WalkHud() {
         <p
           className={`${card} pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-2 text-xs italic text-[var(--ink-soft)]`}
         >
-          Coming down into the streets…
+          Entering the streets…
         </p>
       )}
     </>

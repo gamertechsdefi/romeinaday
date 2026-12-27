@@ -437,7 +437,7 @@ export default function EconomyPanel() {
       <div className="flex items-start gap-3 px-5 pt-4">
         <div className="min-w-0 flex-1">
           <p className="font-[family-name:var(--display)] text-[0.68rem] tracking-[0.2em] text-[var(--terracotta)] uppercase">
-            {walking ? "Acta Diurna · The day's notices" : "Annona · Oeconomia"}
+            {walking ? "Acta Diurna" : "Annona · Oeconomia"}
           </p>
           <h2 className="mt-1 text-2xl leading-tight text-[var(--ink)]">
             {walking ? "Prices and news" : "The economy of Rome"}

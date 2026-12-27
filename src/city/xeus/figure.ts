@@ -1,5 +1,5 @@
 /**
- * Xeus Augustus in the scene: his head turns, he breathes, his cigar
+ * Xeus The Great in the scene: his head turns, he breathes, his cigar
  * smokes, and he lifts his arm. He is painted, not lit, so his colours stay
  * the portrait's; only the hour of the day dims and warms them.
  */

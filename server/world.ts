@@ -20,9 +20,9 @@ export function loadWorld() {
 
 let economy: Economy = startingEconomy();
 
-/** The day's wheat price, as an index on the Edict's (1 = the Edict's). */
-export function wheatIndex(day: number) {
+/** The day's prices, each as an index on the Edict's (1 = the Edict's). */
+export function priceIndex(day: number) {
   if (day < economy.day) economy = startingEconomy();
   if (day > economy.day) economy = advance(economy, day - economy.day);
-  return economy.index.wheat;
+  return economy.index;
 }

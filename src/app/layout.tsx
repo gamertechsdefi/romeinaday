@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Cinzel, Geist } from "next/font/google";
+import { GAME } from "@/city/names";
 import "./globals.css";
 
 const geist = Geist({
@@ -14,13 +15,13 @@ const cinzel = Cinzel({
 });
 
 export const metadata: Metadata = {
-  title: "Roma · Urbs Aeterna",
+  title: GAME,
   description:
-    "Rome wasn't built in a day. Explore the city as it stood around AD 320: the seven hills, the Tiber, the Forum and the Colosseum, in 3D.",
+    "Rome wasn't built in a day. Walk it in one: the city of AD 320 in 3D, with its Forum, its Colosseum and 25,000 people.",
   // Opened from an iPhone's home screen, without the browser around it.
   appleWebApp: {
     capable: true,
-    title: "Roma",
+    title: GAME,
     statusBarStyle: "black-translucent",
   },
 };

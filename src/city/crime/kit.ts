@@ -149,6 +149,16 @@ export function hand(from: Kit, to: Kit, what: Bag = from.bag) {
   return { from: a, to: b, moved };
 }
 
+/** What the watch leaves someone it arrests: everything but the weapons. */
+export function disarmed(kit: Kit): Kit {
+  const bag = { ...kit.bag };
+  for (const id of Object.keys(bag) as ItemId[])
+    if (isWeapon(id)) delete bag[id];
+  return { bag, weapon: null };
+}
+export const armed = (kit: Kit) =>
+  (Object.keys(kit.bag) as ItemId[]).some(isWeapon);
+
 /** A kit as stored, whatever state it is in. */
 export function readKit(raw: unknown): Kit {
   const k = raw as Kit | null | undefined;

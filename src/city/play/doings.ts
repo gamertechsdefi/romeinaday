@@ -123,7 +123,7 @@ export function doingAt(
     return bite
       ? { hint: "E · Pull it in!", run: () => void pull() }
       : {
-          hint: "Wait for the float to go under",
+          hint: "Wait for the float to dip",
           run: () => void pull(),
           alt: "R · Put the rod away",
           altRun: reelIn,
@@ -155,7 +155,7 @@ export function doingAt(
     case "fishmonger": {
       const fish = fishNow();
       const n = howMany(fish);
-      if (!n) return { hint: "The fishmonger buys what you catch" };
+      if (!n) return { hint: "The fishmonger buys fish" };
       return {
         hint: `E · Sell ${n === 1 ? "your fish" : `your ${n} fish`} (+${worth(fish)} denarii)`,
         run: () =>

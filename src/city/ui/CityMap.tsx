@@ -16,6 +16,7 @@ import {
 } from "../net/presence";
 import { HORSE } from "../ride/horse";
 import { city, getCity, useCity } from "../state/store";
+import { byTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import { currentGoal } from "./goal";
 import {
@@ -26,6 +27,8 @@ import {
   drawSight,
   drawSign,
   GOAL_COLOUR,
+  type Sign,
+  SignIcon,
   signs,
   stables,
 } from "./Minimap";
@@ -36,6 +39,7 @@ import {
   landmarkSpot,
   MAP_COLOURS,
 } from "./mapData";
+import { Trading } from "./StallPanel";
 import { card, chip } from "./styles";
 
 type Tab = "sights" | "market";
@@ -109,6 +113,41 @@ function MapCanvas({
       v.z = Math.min(BOUNDS.z1, Math.max(BOUNDS.z0, v.z));
     };
 
+    // Names already on the map this frame: one that would cover another is
+    // left out until the map is closer.
+    const taken: [number, number, number][] = [];
+    const icons: [number, number][] = [];
+    const widths = new Map<string, number>();
+    const label = (
+      text: string,
+      x: number,
+      y: number,
+      colour: string,
+      bold = false,
+      // Nor over a neighbour's sign.
+      shy = false,
+    ) => {
+      ctx.font = `${bold ? 700 : 600} 11px system-ui, sans-serif`;
+      let half = widths.get(text);
+      if (half === undefined) {
+        half = ctx.measureText(text).width / 2 + 3;
+        widths.set(text, half);
+      }
+      for (const [tx, ty, th] of taken)
+        if (Math.abs(tx - x) < th + half && Math.abs(ty - y) < 13) return;
+      if (shy)
+        for (const [ix, iy] of icons)
+          if (Math.abs(ix - x) < half + 7 && iy > y - 7 && iy < y + 19) return;
+      taken.push([x, y, half]);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(246,238,219,0.9)";
+      ctx.strokeText(text, x, y);
+      ctx.fillStyle = colour;
+      ctx.fillText(text, x, y);
+    };
+
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const [w, h] = size();
@@ -131,7 +170,14 @@ function MapCanvas({
 
       const { discovered } = getCity();
       const labels = v.scale > 0.12;
-      for (const l of LANDMARKS) {
+      taken.length = 0;
+      // The picked one first, so that its name always has room.
+      const order = [...LANDMARKS].sort(
+        (a, b) =>
+          Number(b.id === pickedRef.current) -
+          Number(a.id === pickedRef.current),
+      );
+      for (const l of order) {
         const at = landmarkSpot(l.id);
         if (!at) continue;
         const [sx, sy] = toScreen(at.x, at.z);
@@ -147,15 +193,13 @@ function MapCanvas({
         }
         drawSight(ctx, sx, sy, found, 7);
         if (labels || chosen) {
-          ctx.font = `${chosen ? 700 : 600} 11px system-ui, sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "top";
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = "rgba(246,238,219,0.9)";
-          const text = l.english;
-          ctx.strokeText(text, sx, sy + 10);
-          ctx.fillStyle = found ? MAP_COLOURS.ink : "#7a5c14";
-          ctx.fillText(text, sx, sy + 10);
+          label(
+            l.english,
+            sx,
+            sy + 10,
+            found ? MAP_COLOURS.ink : "#7a5c14",
+            chosen,
+          );
         }
       }
 
@@ -177,20 +221,18 @@ function MapCanvas({
         })),
         ...signs(),
       ];
+      icons.length = 0;
       for (const p of named) {
         const [sx, sy] = toScreen(p.x, p.z);
         if (p.kind) drawSign(ctx, sx, sy, p.kind);
         else drawHorse(ctx, sx, sy);
-        if (v.scale < 0.3) continue;
-        ctx.font = "600 11px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(246,238,219,0.9)";
-        ctx.strokeText(p.name, sx, sy + 9);
-        ctx.fillStyle = MAP_COLOURS.ink;
-        ctx.fillText(p.name, sx, sy + 9);
+        icons.push([sx, sy]);
       }
+      if (v.scale >= 0.3)
+        for (const p of named) {
+          const [sx, sy] = toScreen(p.x, p.z);
+          label(p.name, sx, sy + 9, MAP_COLOURS.ink, false, true);
+        }
       if (HORSE.has && !HORSE.riding)
         drawHorse(ctx, ...toScreen(HORSE.x, HORSE.z), true);
 
@@ -377,34 +419,73 @@ function MapCanvas({
           ◎
         </button>
       </div>
-      <ul
-        className={`${card} absolute bottom-2 left-2 flex flex-wrap gap-x-3 gap-y-0.5 rounded px-2.5 py-1 text-[0.65rem] text-[var(--ink-soft)]`}
+      <MapKey />
+    </div>
+  );
+}
+
+const KEY_SIGNS: [Sign, string][] = [
+  ["market", "Market"],
+  ["shop", "Armourer"],
+  ["dice", "Tavern"],
+  ["baths", "Baths"],
+  ["ring", "Gladiators"],
+  ["chariot", "Chariots"],
+  ["swim", "Swimming"],
+  ["boats", "Boats"],
+  ["fishing", "Fishing"],
+  ["balloon", "Balloon"],
+  ["church", "Church"],
+  ["mosque", "Mosque"],
+  ["watch", "Watch"],
+];
+const KEY_MARKS = [
+  ["●", "#b5532c", "Found"],
+  ["?", "#a07a1c", "To find"],
+  ["◆", "#b5532c", "Goal"],
+  ["⌂", "#4a5a3c", "Home"],
+  ["●", "#3f6b8a", "Players"],
+  ["∩", "#7a4526", "Horses"],
+] as const;
+
+/** What the signs mean. Put away at first on a phone, where it would cover
+ * the map. */
+function MapKey() {
+  const [open, setOpen] = useState(() => !byTouch() && window.innerWidth > 900);
+  return (
+    <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
+      {open && (
+        <ul
+          className={`${card} pointer-events-auto grid grid-cols-3 gap-x-3 gap-y-0.5 rounded px-2.5 py-1.5 text-[0.65rem] text-[var(--ink-soft)] sm:grid-cols-6`}
+        >
+          {KEY_MARKS.map(([mark, ink, name]) => (
+            <li key={name} className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="w-3.5 text-center"
+                style={{ color: ink }}
+              >
+                {mark}
+              </span>
+              {name}
+            </li>
+          ))}
+          {KEY_SIGNS.map(([kind, name]) => (
+            <li key={kind} className="flex items-center gap-1.5">
+              <SignIcon kind={kind} />
+              {name}
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        aria-expanded={open}
+        className={`${chip} pointer-events-auto !bg-[var(--parchment)] shadow-sm`}
+        onClick={() => setOpen(!open)}
       >
-        <li>
-          <span className="text-[#b5532c]">●</span> Found
-        </li>
-        <li>
-          <span className="text-[#a07a1c]">?</span> To find
-        </li>
-        <li>
-          <span className="text-[#b5532c]">◆</span> Goal
-        </li>
-        <li>
-          <span className="text-[#4a5a3c]">⌂</span> Your room
-        </li>
-        <li>
-          <span className="text-[#3f6b8a]">●</span> Other players
-        </li>
-        <li>
-          <span className="text-[#7a4526]">∩</span> Horses to ride
-        </li>
-        <li>
-          <span className="text-[#4a4038]">⚔&#xFE0E;</span> Armourers
-        </li>
-        <li>
-          <span className="text-[#8e2f25]">▥</span> The watch&apos;s cells
-        </li>
-      </ul>
+        {open ? "Hide key" : "Key"}
+      </button>
     </div>
   );
 }
@@ -464,15 +545,13 @@ function Picked({ id, onClose }: { id: string; onClose: () => void }) {
         <button
           type="button"
           className={`${chip} col-span-2`}
-          title={
-            living ? "Walk there: it takes the time, and tires you" : undefined
-          }
+          title={living ? "Takes time, and tires you" : undefined}
           onClick={() => {
             city.openMap(false);
             goTo(`landmark:${id}`);
           }}
         >
-          {living ? "Walk there (takes time)" : "Go there now"}
+          {living ? "Walk there" : "Go there"}
         </button>
       </div>
     </div>
@@ -490,7 +569,7 @@ function Sights({ onPick }: { onPick: (id: string) => void }) {
           <strong>{found}</strong> of {n} sights found
         </span>
         <span className="text-[0.65rem] text-[var(--ink-soft)]">
-          walk up to one to find it
+          Walk up to one to find it
         </span>
       </div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--line)]/40">
@@ -578,6 +657,7 @@ function Market() {
         {t.festival ? ` ${t.festival}.` : ""}
         {t.games ? " Games in the arena." : ""}
       </p>
+      <Trading />
       <table className="mt-2 w-full text-xs">
         <thead>
           <tr className="text-left text-[0.62rem] text-[var(--ink-soft)]">
@@ -617,11 +697,8 @@ function Market() {
           city.openEconomy(true);
         }}
       >
-        Read all the notices
+        All prices and news
       </button>
-      <p className="mt-1 text-center text-[0.62rem] text-[var(--ink-soft)]">
-        Posted daily before the Rostra, on the Forum (E there)
-      </p>
     </>
   );
 }
@@ -660,11 +737,9 @@ export default function CityMap() {
             id="map-title"
             className="font-[family-name:var(--display)] text-lg tracking-[0.2em] text-[var(--ink)]"
           >
-            ROMA
+            ROME
           </h2>
-          <span className="text-xs italic text-[var(--ink-soft)]">
-            The city in AD 320
-          </span>
+          <span className="text-xs italic text-[var(--ink-soft)]">AD 320</span>
           <span className="ml-auto hidden text-[0.65rem] text-[var(--ink-soft)] sm:inline touch:hidden">
             Drag to move · Scroll to zoom · M or Esc to close
           </span>

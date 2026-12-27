@@ -115,6 +115,7 @@ import { splash } from "../swim/ripples";
 import { enterRace, leaveRace, raceStep, setWet, swimNow } from "../swim/state";
 import { stroke } from "../swim/stroke";
 import Wakes from "../swim/Wakes";
+import { openStall, stallHint } from "../trade/state";
 import { groundAt } from "../world/heightfield";
 import Emperor from "../xeus/Emperor";
 import { guide } from "../xeus/guide";
@@ -1125,15 +1126,7 @@ export default function Walker() {
             const uz = Math.cos(yaw);
             return Math.min(
               ...[-0.75, 0.75].map((k) =>
-                walk.clearance(
-                  s.x + uz * k,
-                  s.y + 1.1,
-                  s.z - ux * k,
-                  ux,
-                  0,
-                  uz,
-                  far,
-                ),
+                walk.way(s.x + uz * k, s.y, s.z - ux * k, ux, uz, far, 0),
               ),
             );
           };
@@ -1151,7 +1144,7 @@ export default function Walker() {
         } else
           rein(
             want,
-            walk.clearance(s.x, s.y + 1.1, s.z, hx, 0, hz, lookAhead()),
+            walk.way(s.x, s.y, s.z, hx, hz, lookAhead(), HORSE.speed),
             dt,
           );
         m.vx = Math.sin(HORSE.yaw) * HORSE.speed;
@@ -1327,7 +1320,11 @@ export default function Walker() {
       // A doorway, a stall: somewhere to lie low, if no one is looking.
       const wanted = heatNow() > 0;
       const spot = busy ? null : placeAt(s.x, s.z);
-      const shop = !riding && spot?.kind === "shop";
+      const shop =
+        !riding &&
+        !busy &&
+        // With the watch about, a stall is somewhere to hide.
+        (spot?.kind === "shop" || (spot?.kind === "stall" && !wanted));
       const cover = wanted ? spot : null;
       const hide =
         !!cover &&
@@ -1416,7 +1413,14 @@ export default function Walker() {
       const fun =
         air ??
         boat ??
-        (doing || museum || notices || riding || race || hide || CRIME.hiding
+        (shop ||
+        doing ||
+        museum ||
+        notices ||
+        riding ||
+        race ||
+        hide ||
+        CRIME.hiding
           ? null
           : doingAt(s, spot, life));
       const swimmers =
@@ -1437,14 +1441,16 @@ export default function Walker() {
           : word.current.left > 0
             ? word.current.text
             : shop
-              ? "E · See the armourer's wares"
+              ? spot?.stall
+                ? stallHint(spot.id)
+                : "E · See the armourer"
               : CRIME.hiding
                 ? "Hiding: move to come out"
                 : hide
                   ? "E · Hide here"
                   : (riding && doing?.action) || school
                     ? school
-                      ? "E · Get down and practise with the trainer"
+                      ? "E · Get down and practise"
                       : HORSE.cart
                         ? "E · Get down from the cart"
                         : "E · Get down from your horse"
@@ -1459,13 +1465,13 @@ export default function Walker() {
                             : museum
                               ? museum.hint
                               : notices
-                                ? "E · Read the notices: prices and news"
+                                ? "E · Read the notices"
                                 : fun?.hint
                                   ? fun.hint
                                   : seat
                                     ? "E · Take a seat"
                                     : usher
-                                      ? "E · Go to a seat in the stands"
+                                      ? "E · Take a seat"
                                       : edge
                                         ? "E · Climb out"
                                         : swimmers && !race
@@ -1490,8 +1496,10 @@ export default function Walker() {
         walk.warp(edge.x, edge.z, edge.y + 0.6);
         m.vx = 0;
         m.vz = 0;
-      } else if (shop && sitPressed.current) openPanel("shop");
-      else if (CRIME.hiding) {
+      } else if (shop && spot && sitPressed.current) {
+        if (spot.stall) openStall(spot.id);
+        else openPanel("shop");
+      } else if (CRIME.hiding) {
         // Nothing else to do in there.
       } else if (hide && sitPressed.current) {
         CRIME.hiding = true;
@@ -1741,7 +1749,9 @@ export default function Walker() {
       // Standing back from the balloon, to look at all of it.
       (flying.current ? 7 * Math.min(1, Math.max(0, (o.shown - 6) / 26)) : 0);
     // Further back the faster the horse goes: it is felt.
-    const rush = HORSE.riding ? Math.max(0, HORSE.speed - 7) * 0.2 : 0;
+    const rush = HORSE.riding
+      ? Math.min(2.4, Math.max(0, HORSE.speed - 7) * 0.2)
+      : 0;
     const back = o.distance + (1.6 + rush + (HORSE.cart ? 2.6 : 0)) * p.ride;
     const hx = fx0 + (FIGHT.x - fx0) * away;
     const hy = hy0 + (FIGHT.y + 1.1 - hy0) * away;

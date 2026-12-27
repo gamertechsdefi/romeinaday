@@ -228,7 +228,7 @@ export type ServerToClient = {
   /** This player's health, 0..100, as it changes. */
   health: (left: number) => void;
   /** Killed: by whom, what they took, and seconds until waking at home. */
-  died: (by: string, denarii: number, bread: number, seconds: number) => void;
+  died: (by: string, denarii: number, seconds: number) => void;
   /** One player near has struck another, leaving them this much health. */
   blow: (
     from: string,

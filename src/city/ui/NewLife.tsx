@@ -85,8 +85,7 @@ function Form() {
           A LIFE IN ROME
         </h2>
         <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
-          You arrive at the Emporium, the river port, with a little money and no
-          work. The porters' guild is hiring.
+          A home, a few coins and no work yet. The porters are hiring.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3">
@@ -129,7 +128,7 @@ function Form() {
 
           <div className="flex flex-wrap gap-4">
             <div>
-              <span className={label}>A MAN OR A WOMAN</span>
+              <span className={label}>MAN OR WOMAN</span>
               <div className="flex gap-1">
                 {(["male", "female"] as const).map((s) => (
                   <button
@@ -245,7 +244,7 @@ function Form() {
             className={chip}
             onClick={() => lifeActions.create(false)}
           >
-            Not now
+            Back
           </button>
           <button
             type="button"
@@ -253,7 +252,7 @@ function Form() {
             onClick={begin}
             className="rounded bg-[var(--terracotta)] px-4 py-1.5 font-[family-name:var(--display)] text-xs font-bold touch:min-h-11 tracking-[0.14em] text-[var(--parchment)] disabled:opacity-50"
           >
-            ARRIVE IN ROME AS {name.toUpperCase()}
+            ARRIVE AS {name.toUpperCase()}
           </button>
         </div>
       </div>

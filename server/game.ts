@@ -18,7 +18,6 @@ import {
   BANDAGE_HEALS,
   type Bag,
   blowOf,
-  EMPTY,
   emptyBag,
   hand,
   softened,
@@ -41,6 +40,7 @@ import {
   cellSeconds,
   DAILY,
   DOWN_S,
+  deathTakes,
   FAIR_S,
   FIGHT_S,
   fades,
@@ -69,7 +69,13 @@ import {
   WATCH_BLOW,
 } from "../src/city/crime/rules";
 import { CELL_REACH, cellSpot, freeSpot } from "../src/city/crime/station";
-import { FULL, howMany, NO_FISH, withFish } from "../src/city/fish/rules";
+import {
+  type Catch,
+  FULL,
+  howMany,
+  NO_FISH,
+  withFish,
+} from "../src/city/fish/rules";
 import { homeStart, inHome } from "../src/city/homes/plan";
 import { worldTime } from "../src/city/life/clock";
 import { contextAt } from "../src/city/life/context";
@@ -130,6 +136,14 @@ import {
   ORDINAL,
   placeAfter,
 } from "../src/city/swim/race";
+import {
+  type Goods,
+  heldOf,
+  loaded,
+  loadOf,
+  WARE_IDS,
+  withWare,
+} from "../src/city/trade/wares";
 import { FIRST_HOUR, LAST_HOUR } from "../src/city/world/sun";
 import {
   checkPassword,
@@ -142,14 +156,14 @@ import {
 } from "./accounts";
 import type { Db } from "./db";
 import { noSport, type Sport, sports } from "./play";
-import { wheatIndex } from "./world";
+import { priceIndex } from "./world";
 
 type Sock = Socket<ClientToServer, ServerToClient>;
 
 /** Faster than anyone runs, with room for a fall or a missed packet. */
 const MAX_SPEED = 9;
 /** And than any horse, for those who have one (GALLOP, src/city/ride/horse.ts). */
-const MAX_RIDE = 18;
+const MAX_RIDE = 27;
 /** Blows may come this much sooner than they can be struck: only the network. */
 const EARLY = 0.8;
 /** And than the balloon, with the wind behind it. */
@@ -180,7 +194,7 @@ const KEEP_NEAR = 0.85;
 const AWAY_MS = 45_000;
 const SAVE_EVERY_MS = 10_000;
 const CHAT_KEEP = 30;
-const NAMES = ["Roma", "Roma II", "Roma III", "Roma IV", "Roma V", "Roma VI"];
+const NAMES = ["Rome", "Rome II", "Rome III", "Rome IV", "Rome V", "Rome VI"];
 
 type Instance = {
   id: string;
@@ -223,7 +237,7 @@ type Player = {
   /** When they were last robbed, and how often this day. */
   robbed: { at: number; day: number; times: number };
   /** What they have of other players', by account, while it can be got back. */
-  took: Map<string, { amount: number; bread: number; bag: Bag; until: number }>;
+  took: Map<string, Stolen>;
   health: number;
   /** When they were last struck, and last struck someone. */
   hurtAt: number;
@@ -307,6 +321,52 @@ function readCharacter(c: unknown): Character | null {
   };
 }
 
+/** What one player has taken from another, and until when it can be got back. */
+type Stolen = {
+  amount: number;
+  bread: number;
+  bag: Bag;
+  fish: Catch;
+  goods: Goods;
+  until: number;
+};
+
+/** All of it but the money, from the thief to its owner: what is left of it. */
+function handBack(thief: Life, owner: Life, stolen: Stolen) {
+  const bread = Math.min(stolen.bread, thief.bread);
+  const things = hand(thief.kit, owner.kit, stolen.bag);
+  const fish = stolen.fish.map((n, i) => Math.min(n, thief.fish[i])) as Catch;
+  const goods: Goods = {};
+  let left = thief.goods;
+  for (const id of WARE_IDS) {
+    const n = Math.min(heldOf(stolen.goods, id), heldOf(left, id));
+    if (n < 1) continue;
+    goods[id] = n;
+    left = withWare(left, id, -n);
+  }
+  return {
+    any:
+      bread > 0 ||
+      !emptyBag(things.moved) ||
+      howMany(fish) > 0 ||
+      loadOf(goods) > 0,
+    thief: {
+      ...thief,
+      bread: thief.bread - bread,
+      kit: things.from,
+      fish: thief.fish.map((n, i) => n - fish[i]) as Catch,
+      goods: left,
+    },
+    owner: {
+      ...owner,
+      bread: owner.bread + bread,
+      kit: things.to,
+      fish: joined(owner.fish, fish),
+      goods: loaded(owner.goods, goods),
+    },
+  };
+}
+
 /** Both strings of fish on one, as far as it goes. */
 function joined(a: Life["fish"], b: Life["fish"]) {
   let all = a;
@@ -379,7 +439,7 @@ export function startGame(
     const n = instances.length;
     const made: Instance = {
       id: randomUUID().slice(0, 8),
-      name: NAMES[n] ?? `Roma ${n + 1}`,
+      name: NAMES[n] ?? `Rome ${n + 1}`,
       players: new Set(),
       chat: [],
     };
@@ -482,8 +542,7 @@ export function startGame(
       if (p.asleep || p.cellUntil > Date.now() || p.wakes || p.bleeds > 0)
         return "Not now";
       if (p.life && p.life.heat > 0) return "Lose the watch first";
-      if (p.life?.carrying || p.life?.basket)
-        return "Finish the work you have in hand first";
+      if (p.life?.carrying || p.life?.basket) return "Finish your work first";
       return p.pos.flags & FLAG.riding ? "Get down first" : null;
     },
   });
@@ -601,8 +660,8 @@ export function startGame(
       {
         text:
           got > 0
-            ? `The watch gives up: the ${got} denarii are yours`
-            : "The watch gives up looking for you",
+            ? `You lost the watch: ${got} denarii are yours`
+            : "You lost the watch",
       },
     ]);
   }
@@ -615,23 +674,24 @@ export function startGame(
   }
 
   /**
-   * All that `o` carries, to `p`: purse and bread. Unless it is `fair`, it is
-   * loot, which `o` can take back for a while and the watch would return.
+   * Robbed: all that `o` carries, to `p`. It is loot, which `o` can take back
+   * for a while and the watch would return.
    */
-  function strip(
-    p: Player,
-    o: Player,
-    fair: boolean,
-    lost: string,
-    gained: string,
-  ) {
+  function strip(p: Player, o: Player, lost: string, gained: string) {
     if (!p.life || !o.life) return null;
     const t = now();
     const sum = o.life.denarii;
     const bread = o.life.bread;
     const given = hand(o.life.kit, p.life.kit);
     const string = o.life.fish;
-    if (sum < 1 && bread < 1 && emptyBag(given.moved) && howMany(string) < 1)
+    const { goods } = o.life;
+    if (
+      sum < 1 &&
+      bread < 1 &&
+      emptyBag(given.moved) &&
+      howMany(string) < 1 &&
+      loadOf(goods) < 1
+    )
       return null;
     const poorer = sum > 0 ? pay(o.life, t, -sum, lost) : o.life;
     setLife(o, {
@@ -640,6 +700,7 @@ export function startGame(
       loot: 0,
       kit: given.from,
       fish: NO_FISH,
+      goods: {},
     });
     // Whatever they had of others' is gone from them too.
     settled(o);
@@ -648,19 +709,20 @@ export function startGame(
       ...richer,
       bread: richer.bread + bread,
       fish: joined(richer.fish, string),
+      goods: loaded(richer.goods, goods),
       kit: given.to,
-      loot: richer.loot + (fair ? 0 : sum),
+      loot: richer.loot + sum,
     });
-    if (!fair) {
-      const had = p.took.get(o.account);
-      p.took.set(o.account, {
-        amount: (had?.amount ?? 0) + sum,
-        bread: (had?.bread ?? 0) + bread,
-        bag: given.moved,
-        until: Date.now() + TAKE_BACK_S * 1000,
-      });
-      o.socket.emit("thief", p.publicId, p.life.character.name, TAKE_BACK_S);
-    }
+    const had = p.took.get(o.account);
+    p.took.set(o.account, {
+      amount: (had?.amount ?? 0) + sum,
+      bread: (had?.bread ?? 0) + bread,
+      bag: given.moved,
+      fish: string,
+      goods,
+      until: Date.now() + TAKE_BACK_S * 1000,
+    });
+    o.socket.emit("thief", p.publicId, p.life.character.name, TAKE_BACK_S);
     return { sum, bread };
   }
 
@@ -677,19 +739,19 @@ export function startGame(
   const fighting = (p: Player) =>
     !!p.wakes || Date.now() - Math.max(p.hurtAt, p.struckAt) < FIGHT_S * 1000;
 
-  /** Everything they carry is gone, to no one here; and they are dead. */
+  /** Killed by no player: a share of the purse is gone, and they are dead. */
   function perish(p: Player, by: string) {
     if (!p.life || !p.instance) return;
     // What was other players' is theirs again first.
-    giveBack(p);
-    const { denarii, bread } = p.life;
-    const poorer =
-      denarii > 0
-        ? pay(p.life, now(), -denarii, `Lost: killed by ${by.toLowerCase()}`)
-        : p.life;
-    setLife(p, { ...poorer, bread: 0, kit: EMPTY, fish: NO_FISH });
+    giveBack(p, "dead");
+    const sum = deathTakes(p.life.denarii);
+    if (sum > 0)
+      setLife(
+        p,
+        pay(p.life, now(), -sum, `Lost: killed by ${by.toLowerCase()}`),
+      );
     seenFalling(p);
-    die(p, by, denarii, bread);
+    die(p, by, sum);
   }
 
   /** Those near see them go down. */
@@ -700,33 +762,41 @@ export function startGame(
   }
 
   /** What `p` has of other players' goes back to those still in the city. */
-  function giveBack(p: Player) {
+  function giveBack(p: Player, end: "caught" | "dead" = "caught") {
     if (!p.life) return;
-    for (const [account, { amount, bread, bag }] of p.took) {
+    const dead = end === "dead";
+    for (const [account, stolen] of p.took) {
       const o = byAccount.get(account);
       if (!o?.life || !p.life) continue;
-      const back = Math.min(amount, p.life.denarii);
-      const loaves = Math.min(bread, p.life.bread);
-      const things = hand(p.life.kit, o.life.kit, bag);
-      if (back < 1 && loaves < 1 && emptyBag(things.moved)) continue;
+      const back = Math.min(stolen.amount, p.life.denarii);
+      const given = handBack(p.life, o.life, stolen);
+      if (back < 1 && !given.any) continue;
       const from =
         back > 0
-          ? pay(p.life, now(), -back, "Taken by the city watch")
-          : p.life;
-      setLife(p, {
-        ...from,
-        bread: from.bread - loaves,
-        kit: things.from,
-        loot: Math.max(0, from.loot - back),
-      });
-      const whole =
+          ? pay(
+              given.thief,
+              now(),
+              -back,
+              dead ? "Returned to its owner" : "Taken by the city watch",
+            )
+          : given.thief;
+      setLife(p, { ...from, loot: Math.max(0, from.loot - back) });
+      setLife(
+        o,
         back > 0
-          ? pay(o.life, now(), back, "Returned by the city watch")
-          : o.life;
-      setLife(o, { ...whole, bread: whole.bread + loaves, kit: things.to });
+          ? pay(
+              given.owner,
+              now(),
+              back,
+              dead
+                ? "Returned: the thief is dead"
+                : "Returned by the city watch",
+            )
+          : given.owner,
+      );
       o.socket.emit("events", [
         {
-          text: "The watch caught your thief: you have back what was yours",
+          text: `${dead ? "Your thief is dead" : "The watch caught your thief"}: your things are back`,
           amount: back || undefined,
         },
       ]);
@@ -755,7 +825,7 @@ export function startGame(
     void save(p);
   }
 
-  /** One or two stars, and down: a fine, and off to the cells. */
+  /** One or two stars, and down: weapons gone, and off to the cells. */
   function arrest(p: Player) {
     if (!p.life) return;
     const seconds = cellSeconds(p.life.heat);
@@ -764,7 +834,7 @@ export function startGame(
     const done = apply(
       p.life,
       { type: "caught" },
-      contextAt(p.life, p.pos.x, p.pos.z, t, wheatIndex(t.day)),
+      contextAt(p.life, p.pos.x, p.pos.z, t, priceIndex(t.day)),
     );
     if (!done.ok) return;
     const until = Date.now() + (CARRIED_S + seconds) * 1000;
@@ -799,7 +869,7 @@ export function startGame(
     const out = freeSpot();
     if (out) teleport(p, out);
     p.socket.emit("cells", 0);
-    p.socket.emit("events", [{ text: "Time served: you are free to go" }]);
+    p.socket.emit("events", [{ text: "Time served: you are free" }]);
     void save(p);
   }
 
@@ -930,9 +1000,7 @@ export function startGame(
     p.socket.emit("events", [
       {
         text:
-          sum > 0
-            ? "They are dead. You take their purse"
-            : "They are dead, with nothing on them",
+          sum > 0 ? "Dead. You take their purse" : "Dead, with nothing on them",
         amount: sum || undefined,
       },
     ]);
@@ -997,19 +1065,50 @@ export function startGame(
     return how;
   }
 
-  /** `o` is dead: `p` has what they carried, and they wake at home. */
-  function kill(o: Player, p: Player, fair: boolean) {
-    if (!o.life || !p.life) return;
+  /**
+   * Off the fallen: a share of their purse, to `p`. Unless it is `fair` it is
+   * loot, as in `strip`.
+   */
+  function spoils(p: Player, o: Player, fair: boolean) {
+    if (!p.life || !o.life) return 0;
+    const sum = deathTakes(o.life.denarii);
+    if (sum < 1) return 0;
+    const t = now();
     const by = p.life.character.name;
     const from = o.life.character.name;
-    const got = strip(p, o, fair, `Killed by ${by}`, `Taken from ${from}`);
-    die(o, by, got?.sum ?? 0, got?.bread ?? 0);
+    setLife(o, pay(o.life, t, -sum, `Killed by ${by}`));
+    const richer = pay(p.life, t, sum, `Taken from ${from}`);
+    setLife(p, { ...richer, loot: richer.loot + (fair ? 0 : sum) });
+    if (!fair) {
+      const had = p.took.get(o.account);
+      p.took.set(o.account, {
+        amount: (had?.amount ?? 0) + sum,
+        bread: had?.bread ?? 0,
+        bag: had?.bag ?? {},
+        fish: had?.fish ?? NO_FISH,
+        goods: had?.goods ?? {},
+        until: Date.now() + TAKE_BACK_S * 1000,
+      });
+      o.socket.emit("thief", p.publicId, by, TAKE_BACK_S);
+    }
+    return sum;
+  }
+
+  /** `o` is dead: `p` has a share of their purse, and they wake at home. */
+  function kill(o: Player, p: Player, fair: boolean) {
+    if (!o.life || !p.life) return;
+    const from = o.life.character.name;
+    // What they had stolen goes back to its owners first, `p` among them.
+    giveBack(o, "dead");
+    const sum = spoils(p, o, fair);
+    die(o, p.life.character.name, sum);
     p.socket.emit("events", [
       {
-        text: got
-          ? `${from} is dead. You take all they had`
-          : `${from} is dead, with nothing on them`,
-        amount: got?.sum || undefined,
+        text:
+          sum > 0
+            ? `${from} is dead. You take a share of their purse`
+            : `${from} is dead, with nothing worth taking`,
+        amount: sum || undefined,
       },
     ]);
     void save(p);
@@ -1037,8 +1136,8 @@ export function startGame(
     void save(p);
   }
 
-  /** `o` lies dead a moment, their hands empty, and wakes at home. */
-  function die(o: Player, by: string, sum: number, bread: number) {
+  /** `o` lies dead a moment, and wakes at home. */
+  function die(o: Player, by: string, sum: number) {
     if (!o.life) return;
     const at = homeStart();
     settled(o);
@@ -1060,7 +1159,7 @@ export function startGame(
     o.wakes = at;
     o.pos = { ...o.pos, flags: o.pos.flags & FLAG.wanted, speed: 0 };
     o.rev++;
-    o.socket.emit("died", by, sum, bread, DOWN_S);
+    o.socket.emit("died", by, sum, DOWN_S);
     setTimeout(() => {
       if (o.wakes !== at) return;
       o.wakes = null;
@@ -1093,21 +1192,14 @@ export function startGame(
     if (debt && debt.until > Date.now()) {
       // Theirs in the first place.
       const sum = Math.min(debt.amount, o.life.denarii);
-      const bread = Math.min(debt.bread, o.life.bread);
-      const things = hand(o.life.kit, p.life.kit, debt.bag);
+      const given = handBack(o.life, p.life, debt);
       o.took.delete(p.account);
       const by = p.life.character.name;
       const from = o.life.character.name;
-      const thief = pay(o.life, t, -sum, `Taken back by ${by}`);
-      setLife(o, {
-        ...thief,
-        bread: thief.bread - bread,
-        kit: things.from,
-        loot: Math.max(0, o.life.loot - sum),
-      });
-      const back = pay(p.life, t, sum, `Taken back from ${from}`);
-      setLife(p, { ...back, bread: back.bread + bread, kit: things.to });
-      say(p, "You have back what was yours", sum);
+      const thief = pay(given.thief, t, -sum, `Taken back by ${by}`);
+      setLife(o, { ...thief, loot: Math.max(0, thief.loot - sum) });
+      setLife(p, pay(given.owner, t, sum, `Taken back from ${from}`));
+      say(p, "Your things are back", sum);
       say(o, `${by} took back what was theirs`, -sum, true);
       p.socket.emit("thief", o.publicId, from, 0);
     } else {
@@ -1116,18 +1208,13 @@ export function startGame(
         return say(p, "Someone has just been in that purse");
       const from = o.life.character.name;
       const by = p.life.character.name;
-      const got = strip(p, o, false, `Robbed by ${by}`, `Taken from ${from}`);
+      const got = strip(p, o, `Robbed by ${by}`, `Taken from ${from}`);
       if (!got) return say(p, "There is nothing in it");
       setLife(p, { ...p.life, heat: hotter(p.life.heat, HEAT.robbed) });
       p.crimeAt = Date.now();
       left(o);
-      say(p, `You have all ${from} was carrying. Run!`, got.sum);
-      say(
-        o,
-        `${by} has taken everything you had! Catch them to take it back`,
-        -got.sum,
-        true,
-      );
+      say(p, `You took all ${from} had. Run!`, got.sum);
+      say(o, `${by} robbed you! Catch them to get it back`, -got.sum, true);
     }
     void save(p);
     void save(o);
@@ -1137,7 +1224,7 @@ export function startGame(
   function spared(p: Player, o: Player, reach: number): string | null {
     if (!p.life || !o.life) return "No";
     const t = Date.now();
-    if (p.pos.flags & FLAG.riding) return "Get down from your horse first";
+    if (p.pos.flags & FLAG.riding) return "Get off your horse first";
     if (p.life.carrying || p.life.basket) return "Your hands are full";
     if (apart(p, o) > reach + 1.2) return "They are too far off";
     if (o.watching || o.asleep || o.cellUntil > t) return "Not now";
@@ -1147,19 +1234,19 @@ export function startGame(
     // Already fighting: whoever strikes can be struck.
     const f = o.fought.get(p.account);
     if (f && t - f.at < FAIR_S * 1000) return null;
-    if (o.pos.flags & FLAG.riding) return "You can't reach, up on that horse";
+    if (o.pos.flags & FLAG.riding) return "Out of reach, up on that horse";
     if (
       floorHint(p.pos.x, p.pos.z) !== undefined ||
       floorHint(o.pos.x, o.pos.z) !== undefined
     )
       return "Not in here";
-    if (o.life.totals.days < 1) return "They are new in Rome: let them be";
-    if (t - o.movedAt > AWAY_MS) return "They are lost in thought: let them be";
+    if (o.life.totals.days < 1) return "They are new here: let them be";
+    if (t - o.movedAt > AWAY_MS) return "They are away: let them be";
     if (
       t - o.robbed.at < PEACE_S * 1000 ||
       (o.robbed.day === now().day && o.robbed.times >= ROBBED_MOST)
     )
-      return "They have been through enough: leave them in peace";
+      return "They have been robbed enough today";
     return null;
   }
 
@@ -1658,7 +1745,7 @@ export function startGame(
         y: m.y,
         z: m.z,
         yaw: m.yaw,
-        speed: Math.min(Math.abs(m.speed), 20),
+        speed: Math.min(Math.abs(m.speed), 25),
         flags,
         at: t,
       };
@@ -1688,8 +1775,7 @@ export function startGame(
       if (!atStart(p.pos.x, p.pos.z))
         return no("Put your name down at the jetty");
       if (p.life.heat > 0) return no("Lose the watch first");
-      if (p.life.carrying || p.life.basket)
-        return no("Finish the work you have in hand first");
+      if (p.life.carrying || p.life.basket) return no("Finish your work first");
       if (p.life.energy < 15) return no("Too tired to swim a race: rest first");
       const { heat, start } = nextHeat(t);
       // Players in the same heat each have their own place at the rope.
@@ -1712,7 +1798,7 @@ export function startGame(
     ) {
       if (!p.life) return { ok: false as const, reason: "No life" };
       const ctx = {
-        ...contextAt(p.life, p.pos.x, p.pos.z, now(), wheatIndex(now().day)),
+        ...contextAt(p.life, p.pos.x, p.pos.z, now(), priceIndex(now().day)),
         riding: (p.pos.flags & FLAG.riding) !== 0,
         luck: [Math.random(), Math.random()] as [number, number],
         ...extra,
@@ -1746,7 +1832,7 @@ export function startGame(
         // Whoever has just been knocked down can be robbed at once.
         const cold = action.type === "pickPocket" && action.cold === true;
         if (t - p.crimeAt < (cold || snatch ? 1 : REST_S) * 1000)
-          return reply({ ok: false, reason: "Not so soon: lie low a moment" });
+          return reply({ ok: false, reason: "Too soon: lie low a moment" });
       }
       if (action.type === "bandage" && p.health >= HEALTH)
         return reply({ ok: false, reason: "You are not hurt" });
@@ -1784,11 +1870,12 @@ export function startGame(
         o.life.denarii < 1 &&
         o.life.bread < 1 &&
         emptyBag(o.life.kit.bag) &&
-        howMany(o.life.fish) < 1
+        howMany(o.life.fish) < 1 &&
+        loadOf(o.life.goods) < 1
       )
         return reply({ ok: false, reason: "They have nothing on them" });
       if (!o.took.has(p.account) && t - p.crimeAt < REST_S * 1000)
-        return reply({ ok: false, reason: "Not so soon: lie low a moment" });
+        return reply({ ok: false, reason: "Too soon: lie low a moment" });
       p.busyUntil = t + ROB_S * 1000 + 500;
       o.socket.emit("hand", p.life.character.name, ROB_S);
       setTimeout(() => {

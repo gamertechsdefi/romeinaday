@@ -6,6 +6,8 @@
  * the households the Emporium's baker sends bread to. All found from the
  * city's own data, the same on every visit.
  */
+
+import { HOARDINGS } from "../artifact/hoardings";
 import { landings, quayEdge } from "../boat/place";
 import { ROADS } from "../data/city";
 import { FOOTPRINTS, footprintDistance } from "../data/footprints";
@@ -17,6 +19,12 @@ import {
 import { homeDoor, prayerDoor } from "../homes/plan";
 import { allAgents } from "../people/agents";
 import { QUAY, QUAY_INNER, QUAY_OUTER } from "../people/quay";
+import {
+  type MarketId,
+  type Stall,
+  TRADERS,
+  type TradeId,
+} from "../trade/wares";
 import { groundAt } from "../world/heightfield";
 import type { PlaceKind } from "./model";
 
@@ -30,6 +38,8 @@ export type Place = {
   yaw: number;
   /** Within this many metres, the player is at the place. */
   radius: number;
+  /** A stall or shop in one of the markets: whose it is. */
+  stall?: Stall;
 };
 
 /** The bakery by the Emporium, which hires hands to carry its bread. */
@@ -195,21 +205,28 @@ function yardNear(
   size = 4.2,
   flat = 0.7,
   front = 2.6,
-  keep: readonly { x: number; z: number }[] = [],
+  keep: readonly { x: number; z: number; r?: number }[] = [],
+  /** From each of those, unless it says itself. */
   apart = 9,
   far = 260,
+  /** Nothing of `keep` before its front either. */
+  clearFront = false,
+  /** Where to begin looking, when all nearer has been tried. */
+  nearest = 0,
 ) {
   const open = (px: number, pz: number, r: number) =>
     !blocked(buildings, px, pz, r, null) &&
     FOOTPRINTS.every((f) => footprintDistance(f, px, pz) > r);
-  for (let r = 0; r < far; r += 4) {
+  for (let r = nearest; r < far; r += 4) {
     const n = Math.max(1, Math.round((r * Math.PI * 2) / 6));
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2;
       const px = x + Math.sin(a) * r;
       const pz = z + Math.cos(a) * r;
       if (!open(px, pz, size) || fromRoads(px, pz) < size + 0.8) continue;
-      if (keep.some((k) => Math.hypot(k.x - px, k.z - pz) < size + apart))
+      if (
+        keep.some((k) => Math.hypot(k.x - px, k.z - pz) < size + (k.r ?? apart))
+      )
         continue;
       const y = groundAt(px, pz);
       if (y < WATER_LEVEL + 1) continue;
@@ -228,12 +245,18 @@ function yardNear(
           const dz = Math.cos(yaw);
           let clear = true;
           for (let d = size; d <= out && clear; d += 2)
-            clear = open(px + dx * d, pz + dz * d, 2);
+            clear =
+              open(px + dx * d, pz + dz * d, 2) &&
+              (!clearFront ||
+                keep.every(
+                  (k) => Math.hypot(k.x - px - dx * d, k.z - pz - dz * d) > 1.9,
+                ));
           if (clear)
             return {
               x: px + dx * front,
               z: pz + dz * front,
               yaw: yaw + Math.PI,
+              r,
             };
         }
     }
@@ -241,12 +264,122 @@ function yardNear(
   return null;
 }
 
-let cache: { agents: number; places: Place[] } | null = null;
+/** Where the markets are held. */
+const MARKET_AT: [MarketId, number, number][] = [
+  ["street", 400, -190],
+  ["forum", 170, -90],
+  ["subura", 420, -420],
+  ["colosseum", 400, 200],
+  ["circus", -380, 640],
+  ["campus", -620, -480],
+  ["emporium", ...along(20, QUAY_OUTER + 40)],
+  ["baths", 440, 1290],
+];
+/** Whose stalls stand in the open, and whose shops are in the houses round. */
+const IN_THE_OPEN: TradeId[] = [
+  "grocer",
+  "merchant",
+  "draper",
+  "potter",
+  "butcher",
+  "spicer",
+  "grocer",
+  "glazier",
+];
+const IN_THE_HOUSES: TradeId[] = [
+  "cook",
+  "barber",
+  "smith",
+  "banker",
+  "glazier",
+  "butcher",
+  "draper",
+];
+/** A shop's customers stand this much further out than a caller at a door:
+ * the keeper needs room behind the counter. */
+const COUNTER_OUT = 1;
 
-/** Every place there is to go. */
-export function lifePlaces(): Place[] {
-  const agents = allAgents();
-  if (cache && cache.agents === agents.length) return cache.places;
+/** The stalls and shops of the markets, clear of all there is already. */
+function marketStalls(
+  buildings: Building[],
+  places: readonly Place[],
+  levelDoor: (
+    x: number,
+    z: number,
+    of: Building[],
+  ) => [number, number, number] | null,
+) {
+  const out: Place[] = [];
+  const keep: { x: number; z: number; r?: number }[] = [
+    ...places,
+    ...HOARDINGS.map((h) => ({ x: h.x, z: h.z, r: 5 })),
+  ];
+  const put = (
+    market: MarketId,
+    trade: TradeId,
+    open: boolean,
+    at: { x: number; z: number; yaw: number },
+  ) => {
+    keep.push(
+      { x: at.x, z: at.z, r: 1.9 },
+      { x: at.x + Math.sin(at.yaw), z: at.z + Math.cos(at.yaw), r: 1.9 },
+    );
+    out.push({
+      id: `stall:${market}:${out.length}`,
+      kind: "stall",
+      name: TRADERS[trade].name,
+      ...at,
+      radius: 1.9,
+      stall: { market, trade, open },
+    });
+  };
+  for (const [market, x, z] of MARKET_AT) {
+    const near = buildings.filter(
+      (b) => Math.abs(b.x - x) < 200 && Math.abs(b.z - z) < 200,
+    );
+    let r = 0;
+    for (const trade of IN_THE_OPEN) {
+      const at = yardNear(near, x, z, 2.5, 0.45, 1.3, keep, 6, 150, true, r);
+      if (!at) break;
+      r = at.r;
+      put(market, trade, true, { x: at.x, z: at.z, yaw: at.yaw });
+    }
+    IN_THE_HOUSES.forEach((trade, i) => {
+      for (let k = 0; k < 5; k++) {
+        const a = (i / IN_THE_HOUSES.length + k * 0.38) * Math.PI * 2;
+        const far = 22 + k * 9;
+        const door = levelDoor(
+          x + Math.sin(a) * far,
+          z + Math.cos(a) * far,
+          near,
+        );
+        if (!door) continue;
+        const [dx, dz, yaw] = door;
+        const at = {
+          x: dx - Math.sin(yaw) * COUNTER_OUT,
+          z: dz - Math.cos(yaw) * COUNTER_OUT,
+          yaw,
+        };
+        if (
+          Math.hypot(at.x - x, at.z - z) > 120 ||
+          FOOTPRINTS.some((f) => footprintDistance(f, at.x, at.z) < 3) ||
+          fromRoads(at.x, at.z) < 0.5 ||
+          keep.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 4.5)
+        )
+          continue;
+        put(market, trade, false, at);
+        break;
+      }
+    });
+  }
+  return out;
+}
+
+type Fixed = { places: Place[]; buildings: Building[] };
+let fixed: Fixed | null = null;
+/** The places that do not depend on where the crowd stands. */
+function fixedPlaces(): Fixed {
+  if (fixed) return fixed;
   const places: Place[] = [];
 
   // The quay: barges at its face, the measurers at its back.
@@ -377,12 +510,12 @@ export function lifePlaces(): Place[] {
   }
 
   /** A door not on a ledge: level ground for a few steps before it. */
-  const levelDoor = (x0: number, z0: number) => {
+  const levelDoor = (x0: number, z0: number, of = buildings) => {
     let door: ReturnType<typeof doorNear> = null;
     for (let k = 0; k < 24 && !door; k++) {
       const x = x0 + Math.sin(k * 2.4) * k * 9;
       const z = z0 + Math.cos(k * 2.4) * k * 9;
-      const at = doorNear(buildings, x, z, x, z - 60, used);
+      const at = doorNear(of, x, z, x, z - 60, used);
       if (!at) continue;
       const [dx, dz, yaw] = at;
       const y = groundAt(dx, dz);
@@ -484,6 +617,28 @@ export function lifePlaces(): Place[] {
     yaw: faceTo(fx, fz, gx, gz),
     radius: 2.6,
   });
+
+  places.push(...marketStalls(buildings, places, levelDoor));
+  fixed = { places, buildings };
+  return fixed;
+}
+
+/** The stalls and shops of the markets, for those who stand at them. */
+export const stallPlaces = () =>
+  fixedPlaces().places.filter((p) => p.kind === "stall");
+
+/** Where one comes to a market: its first stall in the open. */
+export const marketStop = (id: MarketId) =>
+  stallPlaces().find((p) => p.stall?.market === id) ?? null;
+
+let cache: { agents: number; places: Place[] } | null = null;
+
+/** Every place there is to go. */
+export function lifePlaces(): Place[] {
+  const agents = allAgents();
+  if (cache && cache.agents === agents.length) return cache.places;
+  const { places: first, buildings } = fixedPlaces();
+  const places = [...first];
 
   // A bakery at the head of every queue for the dole bread.
   agents.forEach((a, i) => {

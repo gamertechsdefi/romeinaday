@@ -8,7 +8,7 @@ import { outsideCircus } from "../circus/place";
 import { GUARDS } from "../crime/chase";
 import { isThief } from "../crime/state";
 import { LANDMARKS } from "../data/landmarks";
-import { lifePlaces, placeById } from "../life/places";
+import { lifePlaces, marketStop, placeById } from "../life/places";
 import { getLife } from "../life/store";
 import {
   farDots,
@@ -21,6 +21,7 @@ import { HORSE } from "../ride/horse";
 import { rails, tiedAt } from "../ride/tied";
 import { city, getCity, useCity } from "../state/store";
 import { START } from "../swim/place";
+import { MARKET_IDS } from "../trade/wares";
 import { useTouch } from "../walk/input";
 import { PLAYER } from "../walk/player";
 import GoalPointer from "./GoalPointer";
@@ -171,6 +172,10 @@ const SIGNS = {
     "#2f6470",
     "M4 12Q10 5 16 12Q10 19 4 12M16 12L20.5 8V16ZM8 11V11.1",
   ],
+  market: [
+    "#5f7442",
+    "M3 10L6 4H18L21 10ZM3 10Q6 14 9 10Q12 14 15 10Q18 14 21 10M6 13V20M18 13V20M6 17H18",
+  ],
   church: ["#8a6712", "M12 3V21M6.5 9H17.5"],
   mosque: ["#2c7a86", "M15.5 5A8 8 0 1 0 19 15A7 7 0 1 1 15.5 5"],
   balloon: [
@@ -178,8 +183,25 @@ const SIGNS = {
     "M12 3a6 6 0 0 1 6 6q0 3-4 6H10q-4-3-4-6a6 6 0 0 1 6-6M10 18h4v3h-4Z",
   ],
 } as const;
-type Sign = keyof typeof SIGNS;
+export type Sign = keyof typeof SIGNS;
 const drawn = new Map<Sign, Path2D>();
+
+/** The same sign, for the map's key. */
+export function SignIcon({ kind }: { kind: Sign }) {
+  const [ink, d] = SIGNS[kind];
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" aria-hidden="true">
+      <path
+        d={d}
+        fill="none"
+        stroke={ink}
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export function drawSign(
   ctx: CanvasRenderingContext2D,
@@ -215,10 +237,10 @@ let marked: Marked[];
 /** Where the signs hang, by the kind of place. */
 const HANGS: Partial<Record<string, [Sign, string]>> = {
   shop: ["shop", "Armourer"],
-  watch: ["watch", "The watch"],
-  tavern: ["dice", "Tavern: dice"],
-  boats: ["boats", "Skiffs and fishing"],
-  fishing: ["fishing", "Good fishing"],
+  watch: ["watch", "Watch"],
+  tavern: ["dice", "Tavern"],
+  boats: ["boats", "Boats"],
+  fishing: ["fishing", "Fishing"],
   fishmonger: ["fishing", "Fishmonger"],
   church: ["church", "Church"],
   mosque: ["mosque", "Mosque"],
@@ -227,7 +249,7 @@ export function signs() {
   marked ??= [
     { x: PAD.x, z: PAD.z, kind: "balloon", name: "Balloon" },
     { ...START, kind: "swim", name: "Swimming race" },
-    { ...outsideCircus(), kind: "chariot", name: "Drive a chariot" },
+    { ...outsideCircus(), kind: "chariot", name: "Chariot race" },
     {
       x: RING.school.x,
       z: RING.school.z,
@@ -237,6 +259,11 @@ export function signs() {
     ...BATHS.map(
       (b): Marked => ({ x: b.x, z: b.z, kind: "baths", name: b.name }),
     ),
+    // One for each market, not for every stall in it.
+    ...MARKET_IDS.flatMap((id): Marked[] => {
+      const p = marketStop(id);
+      return p ? [{ x: p.x, z: p.z, kind: "market", name: "Market" }] : [];
+    }),
     ...lifePlaces().flatMap((p): Marked[] => {
       const sign = HANGS[p.kind];
       return sign ? [{ x: p.x, z: p.z, kind: sign[0], name: sign[1] }] : [];

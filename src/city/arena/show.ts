@@ -16,6 +16,7 @@ import {
   SECONDS_PER_HOUR,
   type WorldTime,
 } from "../life/clock";
+import { EMPEROR } from "../names";
 import { FIRST_HOUR } from "../world/sun";
 
 /** Real seconds from one bout's start to the next. */
@@ -311,11 +312,9 @@ export function captionAt(b: Bout, t: number): [string, string] {
   const lost = b.fighters[1 - b.winner];
   const over = t - b.end;
   if (over > AWAY + 2) return [head, `${won.name} has won`];
-  if (over > VERDICT)
-    return [head, `“Missum!” Xeus Augustus lets ${lost.name} go free`];
-  if (over > 2.8)
-    return [head, `Spare ${lost.name}? All eyes turn to Xeus Augustus`];
-  if (over > 1.4) return [head, `${lost.name} raises a finger: spare him?`];
+  if (over > VERDICT) return [head, `“Missum!” ${EMPEROR} spares ${lost.name}`];
+  if (over > 2.8) return [head, `Spare ${lost.name}? All eyes on ${EMPEROR}`];
+  if (over > 1.4) return [head, `${lost.name} raises a finger: mercy?`];
   if (over > 0) return [head, `${lost.name} is down!`];
   if (t < ENTER)
     return [

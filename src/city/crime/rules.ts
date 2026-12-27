@@ -5,7 +5,7 @@
  *
  * What the city watch does goes by the stars: beaten down and jailed, beaten
  * half dead, or killed. Players can kill one another too, and wounds bleed
- * (fx/blood.ts); the dead wake at home with empty hands.
+ * (fx/blood.ts); the dead wake at home, a part of their purse the lighter.
  */
 
 /** "Heat" runs from 0 to 100; each star on the screen is this much. */
@@ -53,9 +53,9 @@ export const NOTICED = 0.35;
 export const DAILY = 60;
 
 /**
- * Between players: blows. From another player everything they carry is taken,
- * purse and bread, whether by a quick hand or off the fallen. The dead wake at
- * home. What each kind of blow does and how long it takes is in moves.ts.
+ * Between players: blows. A quick hand takes everything another player
+ * carries; off the fallen there is only a share of the purse. The dead wake at
+ * home with all the rest. What each kind of blow does and how long it takes is in moves.ts.
  */
 export const HEALTH = 100;
 /** A bare fist's; weapons do more (kit.ts). */
@@ -90,15 +90,11 @@ export const TAKE_BACK_S = 180;
 /** Between one crime and the next, seconds. */
 export const REST_S = 5;
 
-/** On top of the loot, which goes back: by the leaf, never a quarter of the rest. */
-const FINE = 4;
-export function fine(denarii: number, loot: number, heat: number) {
-  const back = Math.min(loot, denarii);
-  return {
-    back,
-    fine: Math.min(FINE * leaves(heat), Math.floor((denarii - back) / 4)),
-  };
-}
+/** What dying costs of the denarii carried, whoever did it: nothing else. */
+const DEATH_TAKES = 1 / 4;
+export const deathTakes = (denarii: number) =>
+  Math.max(0, Math.floor(denarii * DEATH_TAKES));
+
 /** Each star has a name, and says what the watch will do about it. */
 export const RANKS = [
   "",

@@ -8,13 +8,13 @@ import { useSyncExternalStore } from "react";
 /** Metres per second: a walk, a trot, and the fastest a horse can go. */
 const WALK = 1.8;
 const TROT = 4.4;
-export const GALLOP = 13.5;
+export const GALLOP = 21;
 /** Given its head it is soon in a canter, and from there gathers speed the
- * longer it runs: some twelve seconds until it can go no faster. */
-const CANTER = 7;
-const GATHERS = { quick: 4.5, slow: 0.95, last: 0.35 };
+ * longer it runs: some six seconds until it can go no faster. */
+const CANTER = 9;
+const GATHERS = { quick: 7, slow: 3.6, last: 1.6 };
 /** How hard it can pull up, metres per second, each second. */
-const PULLS = 10;
+const PULLS = 15;
 /** From its middle to its nose. */
 const NOSE = 1.55;
 /** How near one must be to get on. */
@@ -85,7 +85,7 @@ export function rein(
 
 /** How far ahead to look, from its middle, for something in the way. */
 export const lookAhead = () =>
-  NOSE + 0.6 + HORSE.speed * 0.3 + HORSE.speed ** 2 / (2 * PULLS * 0.85);
+  NOSE + 0.6 + HORSE.speed * 0.4 + HORSE.speed ** 2 / (2 * PULLS * 0.85);
 
 export const withinReach = (x: number, z: number) =>
   Math.hypot(HORSE.x - x, HORSE.z - z) < REACH;

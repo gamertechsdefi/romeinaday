@@ -31,7 +31,7 @@ export const THINGS: Thing[] = [
     name: "Oil lamps",
     latin: "lucernae",
     price: 10,
-    does: "Light on a bronze stand, after dark",
+    does: "Light after dark",
     ease: 0.06,
   },
   {
@@ -39,7 +39,7 @@ export const THINGS: Thing[] = [
     name: "Water jar and basin",
     latin: "dolium",
     price: 12,
-    does: "Water in the house, not only at the fountain",
+    does: "Water at home, not only at the fountain",
     ease: 0.06,
   },
   {
@@ -47,7 +47,7 @@ export const THINGS: Thing[] = [
     name: "Bronze brazier",
     latin: "foculus",
     price: 15,
-    does: "Hot meals: food at your table goes a third further",
+    does: "Hot meals: food fills you a third more",
     ease: 0.06,
   },
   {
@@ -63,7 +63,7 @@ export const THINGS: Thing[] = [
     name: "Household shrine",
     latin: "lararium",
     price: 22,
-    does: "The spirits of the house, kept as your grandparents kept them",
+    does: "A place for the spirits of the house",
     ease: 0.08,
   },
   {
@@ -79,7 +79,7 @@ export const THINGS: Thing[] = [
     name: "Bed with a wool mattress",
     latin: "lectus",
     price: 35,
-    does: "In bed by day, you rest twice as fast as on straw",
+    does: "By day, rest twice as fast",
     ease: 0.1,
   },
   {
@@ -87,7 +87,7 @@ export const THINGS: Thing[] = [
     name: "Hand mill",
     latin: "mola",
     price: 45,
-    does: "A loaf of your own every morning",
+    does: "A free loaf every morning",
     ease: 0.03,
   },
 ];
@@ -101,17 +101,17 @@ export const ROOMS: { name: string; does: string; price: number }[] = [
   { name: "A bare room", does: "Beaten earth and rough plaster", price: 0 },
   {
     name: "A painted room",
-    does: "A board floor, and walls in red and ochre",
+    does: "Board floor, red and ochre walls",
     price: 50,
   },
   {
     name: "A room with mosaics",
-    does: "Black and white mosaic, garden frescoes, a panelled ceiling",
+    does: "Mosaic floor, garden frescoes",
     price: 140,
   },
   {
     name: "A marble hall",
-    does: "Coloured marble, pilasters and gilding, like a senator's",
+    does: "Marble and gilding, like a senator's",
     price: 320,
   },
 ];
@@ -159,8 +159,7 @@ export function furnish(h: Home, purse: number, id: ThingId): Deal {
 export function improve(h: Home, purse: number): Deal {
   const next = ROOMS[h.level + 1];
   if (!next) return no("There is no finer room in Rome");
-  if (purse < next.price)
-    return no(`The builders want ${next.price} denarii for that`);
+  if (purse < next.price) return no(`That costs ${next.price} denarii`);
   // They leave it clean, too.
   return {
     ok: true,

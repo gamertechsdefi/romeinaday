@@ -162,7 +162,7 @@ export function goToBed() {
   }, NIGHT.turns);
   setTimeout(() => {
     set({ resting: false });
-    if (!getLife().living) note("Morning: you are rested and well");
+    if (!getLife().living) note("Morning: rested and well");
   }, NIGHT.all);
 }
 
@@ -171,7 +171,7 @@ export function dine() {
   if (life()) return void lifeActions.act({ type: "dine" });
   const { guest } = state;
   const { health } = crimeNow();
-  if (health >= 100) return note("You eat well. You could not feel better");
+  if (health >= 100) return note("You eat well, and feel your best");
   const heals =
     (owns(guest, "brazier") ? 34 : 25) + (owns(guest, "table") ? 8 : 0);
   show({ health: Math.min(100, health + heals) });

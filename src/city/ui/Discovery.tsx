@@ -110,7 +110,7 @@ export default function Discovery() {
         <Portrait className="size-16 short:size-12" />
         <div className="text-center">
           <p className="font-[family-name:var(--display)] text-[0.65rem] tracking-[0.3em] text-[#a07a1c]">
-            {all ? "EVERY SIGHT OF ROME FOUND" : "SIGHT FOUND"}
+            {all ? "ALL SIGHTS FOUND" : "SIGHT FOUND"}
           </p>
           <p className="mt-0.5 font-[family-name:var(--display)] text-2xl tracking-[0.08em] text-[var(--ink)]">
             {l.english}

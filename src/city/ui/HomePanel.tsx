@@ -90,10 +90,10 @@ export default function HomePanel() {
         </div>
         <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
           {living
-            ? "The better the room you wake in, the more slowly the day tires you."
-            : "It is kept for you on this device."}
+            ? "More comfort, and each day tires you less."
+            : "Saved on this device."}
           {patches > 0 &&
-            ` The floor wants sweeping in ${patches} ${patches === 1 ? "place" : "places"}.`}
+            ` ${patches} ${patches === 1 ? "patch" : "patches"} of dust to sweep.`}
         </p>
 
         <h3 className={head}>THE ROOM</h3>
@@ -174,8 +174,8 @@ export default function HomePanel() {
         </ul>
         <p className="mt-2 text-xs italic text-[var(--ink-soft)]">
           {living
-            ? "Work at the Emporium pays for it, or a win at the games."
-            : "Win denarii in the Circus, on the sand of the Colosseum, or by selling fish."}
+            ? "Earn it by working, trading or winning at the games."
+            : "Win denarii in the Circus or the Colosseum, or sell fish."}
         </p>
       </div>
     </Sheet>

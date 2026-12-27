@@ -109,8 +109,8 @@ function Travel() {
               disabled={late || life.carrying}
               title={
                 rides
-                  ? "Ride there: quicker, and it does not tire you"
-                  : "Walk there: it takes the time, and tires you"
+                  ? "Quicker, and it doesn't tire you"
+                  : "Takes time, and tires you"
               }
               onClick={() => lifeActions.travel(d.id, "foot")}
             >
@@ -120,7 +120,7 @@ function Travel() {
               type="button"
               className={`${chip} disabled:opacity-40`}
               disabled={late || life.carrying || life.denarii < litter.price}
-              title="Hire a litter: you rest on the way"
+              title="Costs a fare, and you rest on the way"
               onClick={() => lifeActions.travel(d.id, "litter")}
             >
               Litter {litter.price} d
@@ -143,7 +143,7 @@ function Travel() {
           id="travel-title"
           className="font-[family-name:var(--display)] tracking-[0.18em]"
         >
-          ACROSS THE CITY
+          TRAVEL
         </h2>
         <button
           type="button"
@@ -155,10 +155,10 @@ function Travel() {
       </div>
       <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
         {life.carrying
-          ? "Hand the sack in first: it belongs to the guild."
+          ? "Hand in your sack first."
           : rides
-            ? "On your horse the way is short and does not tire you; bearers carry you for a fare."
-            : "On foot, the way tires you and makes you hungry as it would; bearers carry you for a fare, and you arrive rested."}
+            ? "Riding is quick and doesn't tire you. A litter costs a fare."
+            : "Walking tires you. A litter costs a fare, and you arrive rested."}
       </p>
       <div className="mt-2 overflow-y-auto pr-1">
         <h3 className="mt-1 text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]">
@@ -204,7 +204,7 @@ function Strongbox() {
         </button>
       </div>
       <p className="mt-1 text-xs italic text-[var(--ink-soft)]">
-        Whatever happens to you in the street, this stays here.
+        Safe here, whatever happens in the street.
       </p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-center">
         <div className="rounded border border-[var(--line)] py-2">
@@ -281,8 +281,8 @@ function Asleep() {
           ASLEEP
         </h2>
         <p className="mt-2 italic text-[var(--ink-soft)]">
-          You are resting. The night comes for the whole city at once: dawn in
-          about {minutes} {minutes === 1 ? "minute" : "minutes"}.
+          Dawn comes for the whole city in about {minutes}{" "}
+          {minutes === 1 ? "minute" : "minutes"}.
         </p>
         <button
           type="button"
@@ -318,8 +318,8 @@ function Summary() {
         </h2>
         <p className="mt-2 italic text-[var(--ink-soft)]">
           {summary.home
-            ? "You sleep in your own bed."
-            : "You were not in bed: you sleep where you are, and wake stiff and cold."}
+            ? "You slept in your own bed."
+            : "You never got to bed, and wake stiff and cold."}
         </p>
         <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
           {(t.sacks > 0 || t.deliveries === 0) && (
@@ -336,6 +336,12 @@ function Summary() {
           )}
           <dt>Earned</dt>
           <dd>{t.earned} denarii</dd>
+          {summary.shares > 0 && (
+            <>
+              <dt>From your shares</dt>
+              <dd>{summary.shares} denarii</dd>
+            </>
+          )}
           <dt>Spent</dt>
           <dd>{t.spent} denarii</dd>
           <dt className="font-semibold">In your purse</dt>
@@ -343,14 +349,13 @@ function Summary() {
         </dl>
         {summary.roomLost && (
           <p className="mt-2 text-xs text-[#8e2f25]">
-            Your week's rent is up: the room is let to someone else. Another
-            week is {RENT_WEEK} denarii.
-            {life.box > 0 &&
-              ` Your strongbox, with ${life.box} denarii, is kept for you until you rent again.`}
+            Your rent ran out and the room is gone. A new week is {RENT_WEEK}{" "}
+            denarii.
+            {life.box > 0 && ` Your strongbox (${life.box} denarii) is safe.`}
           </p>
         )}
         <p className="mt-2 text-xs text-[var(--ink-soft)]">
-          A loaf costs {loafPrice(wheat)} denarii this morning.
+          A loaf costs {loafPrice(wheat)} denarii today.
         </p>
         <button
           type="button"
@@ -417,9 +422,7 @@ export default function LifeHud() {
           <p className="mt-2 flex items-center justify-between short:hidden text-[0.65rem] text-[var(--ink-soft)]">
             <span>
               {life.bread} {life.bread === 1 ? "loaf" : "loaves"}
-              {life.box > 0
-                ? ` · ${life.box} d in your strongbox`
-                : " in your bag"}
+              {life.box > 0 ? ` · ${life.box} d saved` : " in your bag"}
             </span>
             <span title="The price of a loaf at the bakeries today">
               Bread {loaf} d{" "}
@@ -437,17 +440,12 @@ export default function LifeHud() {
             </span>
           </p>
           <GoalPointer className="mt-2 border-t border-[var(--line)]/60 pt-2" />
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <p className="flex-1 text-[0.6rem] text-[var(--ink-soft)]">
-              <span className="max-sm:hidden touch:hidden">
-                E act · F eat · B bag · T travel · M map
-              </span>
-            </p>
+          <div className="mt-2 flex gap-1.5 [&>button]:flex-1">
             {guest && (
               <button
                 type="button"
                 className={`${chip} border-[var(--terracotta)] py-0.5 text-[0.65rem] max-sm:!px-2 text-[var(--terracotta)]`}
-                title="Take a name and password, to carry on from any device"
+                title="Save this life to play on any device"
                 onClick={() => lifeActions.showAccount("save")}
               >
                 Save
@@ -492,7 +490,7 @@ export function LifeButtons() {
   const status = useLife((s) => s.status);
   useEffect(() => lifeActions.connect(), []);
   const btn =
-    "mt-2 w-full rounded px-3 py-1.5 font-[family-name:var(--display)] text-xs font-bold tracking-[0.12em] touch:min-h-11 transition-colors";
+    "w-full rounded px-3 py-1.5 font-[family-name:var(--display)] text-xs font-bold tracking-[0.12em] touch:min-h-11 transition-colors";
   if (status !== "online") {
     return (
       <button
@@ -501,9 +499,7 @@ export function LifeButtons() {
         className={`${btn} bg-[var(--terracotta)] text-[var(--parchment)] opacity-50`}
         title="Lives are kept on the game server"
       >
-        {status === "offline"
-          ? "THE CITY IS OUT OF REACH"
-          : "REACHING THE CITY…"}
+        {status === "offline" ? "CITY OFFLINE" : "CONNECTING…"}
       </button>
     );
   }
@@ -512,30 +508,30 @@ export function LifeButtons() {
       <button
         type="button"
         onClick={() => lifeActions.create(true)}
-        className={`${btn} bg-[var(--terracotta)] text-[var(--parchment)] hover:opacity-90`}
+        className={`${btn} border border-[var(--terracotta)] py-2 text-[var(--terracotta)] hover:bg-[var(--terracotta)]/10`}
       >
-        LIVE IN ROME
+        START A LIFE
       </button>
     );
   }
   return (
-    <div className="mt-2 flex gap-1">
+    <div className="flex gap-1">
       <button
         type="button"
         onClick={() => lifeActions.resume()}
         title={`Carry on as ${life.character.name}`}
-        className={`${btn} mt-0 flex-1 bg-[var(--terracotta)] text-[var(--parchment)] hover:opacity-90`}
+        className={`${btn} flex-1 py-3 bg-[var(--terracotta)] text-[var(--parchment)] hover:opacity-90`}
       >
         CONTINUE AS {life.character.name.split(" ")[1]?.toUpperCase() ?? "YOU"}
       </button>
       <button
         type="button"
         className={chip}
-        title="Begin a new life (this one is lost)"
+        title="Start again (this life is lost)"
         onClick={() => {
           if (
             window.confirm(
-              `Leave ${life.character.name}'s life behind for good?`,
+              `Start again? ${life.character.name}'s life will be lost for good.`,
             )
           ) {
             lifeActions.forget();

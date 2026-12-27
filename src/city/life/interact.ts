@@ -44,7 +44,7 @@ function bakehouse(life: Life, hour: number, wheatIndex: number): Interaction {
   }
   const price = Math.max(1, Math.round(full * STAFF_DISCOUNT));
   const loaf: Do = {
-    hint: `R · A loaf at the staff's price (${price} denarii)`,
+    hint: `R · Buy a loaf, staff price (${price} denarii)`,
     action: { type: "buyBread" },
   };
   if (life.basket)
@@ -55,7 +55,7 @@ function bakehouse(life: Life, hour: number, wheatIndex: number): Interaction {
     };
   if (!bakeryOpen(hour))
     return {
-      hint: `E · A loaf at the staff's price (${price} denarii)`,
+      hint: `E · Buy a loaf, staff price (${price} denarii)`,
       action: { type: "buyBread" },
     };
   const next = nextBasket(life);
@@ -88,7 +88,7 @@ function at(
         return {
           hint:
             life.trade === "baker"
-              ? "E · Leave the baker's to carry for the guild"
+              ? "E · Leave the baker for the porters"
               : "E · Ask for work as a porter",
           action: { type: "takeWork", trade: "porter" },
         };
@@ -120,7 +120,7 @@ function at(
         } as const;
         return hour >= BEDTIME
           ? { hint: "E · Go up to bed", action: { type: "sleep" }, alt }
-          : { hint: "Your room: come back in the evening", action: null, alt };
+          : { hint: "Your room: come back at dusk", action: null, alt };
       }
       return {
         hint: `E · Rent a room (${RENT_WEEK} denarii a week)`,
@@ -135,10 +135,10 @@ function at(
       };
     case "stable":
       if (life.horse)
-        return { hint: "Your horse is yours until nightfall", action: null };
+        return { hint: "Your horse is hired until nightfall", action: null };
       if (hour >= STABLE_SHUTS)
         return {
-          hint: "The stable is shut until morning",
+          hint: "Shut until morning",
           action: null,
           alt: { hint: "R · Steal a horse", action: { type: "stealHorse" } },
         };

@@ -8,6 +8,7 @@ import { onBarrier, TRACK_SLOT } from "../circus/track";
 import { BANNER_Z, BANNERS, toLocal as toStreet } from "../homes/plan";
 import { getLife, lifeActions } from "../life/store";
 import { cityStop } from "../life/travel";
+import { EMPEROR } from "../names";
 import { requestWarp } from "../walk/warp";
 import { guide } from "../xeus/guide";
 import { HOST } from "../xeus/state";
@@ -83,7 +84,7 @@ export function museumAt(x: number, z: number): MuseumDo | null {
   if (Math.abs(p.x) > HALL_X + 0.5 || Math.abs(p.z) > HALL_Z + 0.5) return null;
   if (Math.hypot(p.x - HOST.x, p.z - HOST.z) < HOST.reach)
     return {
-      hint: "E · Speak with Xeus Augustus",
+      hint: `E · Speak with ${EMPEROR}`,
       run: () => guide.ask(true),
     };
   for (const e of EXHIBITS) {

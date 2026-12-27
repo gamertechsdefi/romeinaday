@@ -207,17 +207,17 @@ export default function DiceTable() {
           </ul>
         ) : (
           <p className="leading-relaxed text-[var(--ink-soft)]">
-            Three dice each, and the highest throw takes the stakes. You play
-            against whoever is at the table; alone, against the taverner.
+            Three dice each: the highest throw takes the stakes. Alone, you play
+            the taverner.
           </p>
         )}
       </div>
       <p className="mt-2 font-semibold tabular-nums">
         {table.at
           ? `${
-              mine ? `You have ${mine.stake} down` : "Put your stake down"
-            }${others.length ? `, ${others.map((s) => `${s.name} ${s.stake}`).join(", ")}` : ""}. The throw is in ${seconds}`
-          : "What will you put on the next throw?"}
+              mine ? `Your stake: ${mine.stake}` : "Place your stake"
+            }${others.length ? `, ${others.map((s) => `${s.name} ${s.stake}`).join(", ")}` : ""} · Throw in ${seconds}`
+          : "Choose your stake"}
       </p>
       <div className="mt-2 grid grid-cols-4 gap-2">
         {STAKES.map((n) => (
@@ -234,8 +234,7 @@ export default function DiceTable() {
       </div>
       {denarii < 1 && (
         <p className="mt-2 text-xs text-[var(--ink-soft)]">
-          Your purse is empty. Catch some fish for the fishmonger on the quay,
-          or win a race.
+          Your purse is empty. Sell some fish, or win a race.
         </p>
       )}
     </Sheet>

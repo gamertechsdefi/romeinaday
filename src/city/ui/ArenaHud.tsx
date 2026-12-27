@@ -19,14 +19,8 @@ import { card } from "./styles";
 /** From this near, metres, passers-by are told what is on. */
 const HEARD = 100;
 const CALL = {
-  colosseum: [
-    "GLADIATORS TODAY",
-    "They are fighting in the Colosseum: walk in, it's free",
-  ],
-  circus: [
-    "CHARIOT RACES TODAY",
-    "They are racing in the Circus Maximus: it's free",
-  ],
+  colosseum: ["GLADIATORS TODAY", "In the Colosseum: walk in, it's free"],
+  circus: ["CHARIOT RACES TODAY", "In the Circus Maximus: walk in, it's free"],
 } as const;
 
 type Shown = { inside: boolean; title: string; line: string };
@@ -133,8 +127,8 @@ export default function ArenaHud() {
         {shown.inside && watching !== null && (
           <p className="mt-0.5 text-[0.68rem] tabular-nums text-[var(--ink-soft)]">
             {watching === 1
-              ? "No other players watching now"
-              : `${watching.toLocaleString("en")} watching now`}
+              ? "Only you watching"
+              : `${watching.toLocaleString("en")} watching`}
           </p>
         )}
         <Commentator inside={inside} />

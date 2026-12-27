@@ -42,9 +42,9 @@ export function Star({
 }
 
 const LAW = {
-  jail: "Caught, you go to the cells",
-  beating: "They will beat you half dead",
-  death: "They will kill you",
+  jail: "If caught: the cells",
+  beating: "If caught: a beating",
+  death: "If caught: death",
 };
 
 function Health({ name, left }: { name: string; left: number }) {
@@ -87,17 +87,17 @@ export default function WantedHud() {
   if (!ready) return null;
   const law = justice(stars * LEAF);
   const line = hiding
-    ? "Hidden: keep still until they give up"
+    ? "Hidden: keep still"
     : crowd
-      ? "Lost in the crowd: they won't look for you here"
+      ? "Lost in the crowd: stay here"
       : seen
-        ? "The watch can see you: run!"
+        ? "They see you: run!"
         : "Out of sight: stay that way";
   const lines = touch && !died && (
     <>
       {hand && (
         <Line rank="hand" fixed bad>
-          <strong>{hand} has a hand in your purse: move away!</strong>
+          <strong>{hand} is robbing you: move away!</strong>
         </Line>
       )}
       {beaten > 0 && (
@@ -105,7 +105,7 @@ export default function WantedHud() {
           <span>
             <strong>Left for dead: {beaten}</strong>
             <br />
-            Keep still until you have {SAFE} health
+            Keep still to reach {SAFE} health
           </span>
           <LineBar
             share={Math.max(
@@ -118,7 +118,7 @@ export default function WantedHud() {
       )}
       {downed && (
         <Line rank="held" fixed bad>
-          Knocked down: the watch is taking you to the cells
+          Knocked down: off to the cells
         </Line>
       )}
       {cells > 0 && (
@@ -174,7 +174,7 @@ export default function WantedHud() {
       >
         {hand && (
           <p className="animate-pulse rounded-lg border-2 border-[#8e2f25] bg-[var(--card)] px-4 py-2 text-center text-sm font-semibold text-[#8e2f25] shadow-lg">
-            {hand} has a hand in your purse: move away!
+            {hand} is robbing you: move away!
           </p>
         )}
         {fight && !died && (
@@ -189,9 +189,7 @@ export default function WantedHud() {
             <h2 className="font-[family-name:var(--display)] tracking-[0.14em] text-[#8e2f25]">
               KNOCKED DOWN
             </h2>
-            <p className="text-xs text-[var(--ink)]">
-              The watch is taking you to the cells
-            </p>
+            <p className="text-xs text-[var(--ink)]">Off to the cells</p>
           </div>
         )}
         {beaten > 0 && !died && (
@@ -202,7 +200,7 @@ export default function WantedHud() {
               LEFT FOR DEAD
             </h2>
             <p className="text-xs">
-              Keep still until you have {SAFE} health, or you die
+              Keep still to reach {SAFE} health, or you die
             </p>
             <p aria-hidden="true" className="text-2xl font-bold tabular-nums">
               {beaten}
@@ -257,7 +255,7 @@ export default function WantedHud() {
             </p>
             {loot > 0 && (
               <p className="text-[0.65rem] text-[var(--ink-soft)]">
-                {loot} stolen denarii: yours if you get away
+                {loot} stolen denarii, if you get away
               </p>
             )}
           </div>
@@ -302,12 +300,12 @@ export default function WantedHud() {
                 : `${died.by} killed you`}
             </p>
             <p className="mt-1 text-[#8e2f25]">
-              {died.denarii || died.bread
-                ? `You lost all you carried: ${died.denarii} denarii${died.bread ? ` and ${died.bread} ${died.bread === 1 ? "loaf" : "loaves"}` : ""}`
-                : "Whatever was in your bag is gone"}
+              {died.denarii > 0
+                ? `You lost ${died.denarii} denarii and kept the rest`
+                : "You lost nothing"}
             </p>
             <p className="mt-2 italic text-[var(--ink-soft)]">
-              You will wake at home
+              Waking at home…
             </p>
           </div>
         </div>
