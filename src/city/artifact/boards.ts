@@ -107,13 +107,17 @@ const SOON = 5000;
 /**
  * Keeps the boards showing what is booked: whose turn it is, or the blanks.
  * Call `tick` every frame, only while the boards are near: nothing is
- * fetched until then.
+ * fetched until then. Blanks painted before are taken from `painted`, if it is
+ * given, and left there for others: whoever made it disposes of them.
  */
-export function hangAds(boards: Map<string, Board>) {
+export function hangAds(
+  boards: Map<string, Board>,
+  painted?: Map<() => Texture, Texture>,
+) {
   const loader = new TextureLoader();
   /** By picture: null while it is on its way, or if it would not come. */
   const pictures = new Map<string, Texture | null>();
-  const drawn = new Map<() => Texture, Texture>();
+  const drawn = painted ?? new Map<() => Texture, Texture>();
   const shown = new Map<string, { key: unknown; light: number }>();
   let ready = false;
   let asked = false;
@@ -188,7 +192,7 @@ export function hangAds(boards: Map<string, Board>) {
     dispose() {
       gone = true;
       for (const t of pictures.values()) t?.dispose();
-      for (const t of drawn.values()) t.dispose();
+      if (!painted) for (const t of drawn.values()) t.dispose();
     },
   };
 }

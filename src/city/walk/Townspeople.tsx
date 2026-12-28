@@ -8,18 +8,14 @@ import {
   AnimationMixer,
   BoxGeometry,
   Color,
-  DoubleSide,
   Frustum,
   Group,
-  LatheGeometry,
   LoopOnce,
   Matrix4,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
   Sphere,
-  SphereGeometry,
-  Vector2,
   Vector3,
 } from "three";
 import { venueIn } from "../arena/venues";
@@ -66,17 +62,19 @@ import {
 } from "./body";
 import {
   type Appearance,
-  appearance,
   type Bystanders,
   bystanders,
+  carve,
   type Doing,
+  numbersOf,
   onHead,
-  WEARS,
+  playing,
 } from "./bystanders";
 import { carry } from "./carry";
 import { bodiesNow, GIRTH, stands, TOUCH, takeKnocks } from "./contact";
 import { FACES } from "./faces";
 import { type Fighting, fight, PLAYS } from "./fists";
+import { HATS } from "./hats";
 import {
   BEARERS,
   HAUL_MOST,
@@ -90,6 +88,7 @@ import { MINDED, makeJostle } from "./jostle";
 import { makeMender } from "./mend";
 import type { Walk } from "./physics";
 import { PLAYER } from "./player";
+import { ride } from "./shape";
 import { type Mover, makeTraffic, mover, widest } from "./traffic";
 
 /** The bodies there are: a child's is its own, not a small grown one. */
@@ -551,37 +550,6 @@ function dressOf(a: Agent, sex: Sex): Partial<Look> {
   };
 }
 
-/** A felt cap (pileus) and a straw hat, for some of the men. */
-const HATS = [
-  {
-    geometry: new SphereGeometry(0.119, 16, 8, 0, Math.PI * 2, 0, 1.55).scale(
-      0.95,
-      1.12,
-      1.12,
-    ),
-    material: new MeshStandardMaterial({ color: "#8a765a", roughness: 1 }),
-    up: 0.098,
-  },
-  {
-    geometry: new LatheGeometry(
-      [
-        [0.24, -0.03],
-        [0.18, 0],
-        [0.125, 0.012],
-        [0.105, 0.085],
-        [0.05, 0.11],
-        [0, 0.112],
-      ].map(([x, y]) => new Vector2(x, y)),
-      18,
-    ),
-    material: new MeshStandardMaterial({
-      color: "#c7a564",
-      roughness: 0.95,
-      side: DoubleSide,
-    }),
-    up: 0.172,
-  },
-];
 /** Which hat someone wears, or -1. */
 function hatOf(a: Agent, sex: Sex) {
   if (sex === "female" || a.role === "gladiator") return -1;
@@ -688,11 +656,24 @@ function lookOf(a: Agent, build: Build): Look {
             ? 0.4
             : 0.8,
     age: child ? 0 : grey ? 1 : pick(a.seed, 24) < 0.35 ? 0.5 : 0,
-    bare: a.role === "gladiator",
     ...clothes,
+    ...(a.role === "gladiator" && {
+      bare: true,
+      wrap: LOINCLOTHS[Math.floor(pick(a.seed, 26) * LOINCLOTHS.length)],
+      cloth: LOINCLOTHS[Math.floor(pick(a.seed, 26) * LOINCLOTHS.length)],
+      cloak: undefined,
+      trim: "plain" as const,
+      // A padded sleeve on the sword arm, and on most a shin guard too.
+      guards: { arm: "r" as const, left: pick(a.seed, 27) < 0.6 ? 0.25 : 0 },
+    }),
     veil: sex === "female" && !!clothes.cloak && pick(a.seed, 25) < 0.6,
   };
 }
+
+/** Undyed and faded linen, for those in training. */
+const LOINCLOTHS = ["#b5a583", "#96805c", "#8a4030", "#a48f6a", "#5d6858"].map(
+  (c) => new Color(c),
+);
 
 /** The hair all the light figures of a build have. */
 const LIGHT_HAIR: Record<Build, string> = {
@@ -705,7 +686,8 @@ const LIGHT_HAIR: Record<Build, string> = {
 function lightOf(kit: Kit, build: Build) {
   return bystanders(
     kit,
-    [
+    LIGHT[build],
+    carve(kit, [
       { part: "skin", g: part(kit, "limbs") },
       { part: "cloth", g: kit.tunic },
       { part: "hair", g: part(kit, LIGHT_HAIR[build]) },
@@ -723,40 +705,53 @@ function lightOf(kit: Kit, build: Build) {
             },
           ]
         : []),
-    ],
-    LIGHT[build],
+    ]),
   );
 }
 
-const TRIM = { plain: 0, stripes: 1, roundels: 2, bands: 3 };
-const TONES = SKIN_TONES.map((c) => new Color(c));
-const UNDYED = new Color("#7a2f24");
-const ink = new Color();
-/** The same look as `lookOf`, as numbers for a light figure. */
-function appearanceOf(
-  a: Agent,
-  build: Build,
-  look = lookOf(a, build),
-): Appearance {
-  const out = appearance();
-  const skin = TONES[look.skin] ?? TONES[1];
-  // Those in training wear no more than a loincloth.
-  (look.bare ? skin : look.cloth).toArray(out, 0);
-  out[3] = look.bare ? 0 : TRIM[look.trim ?? "plain"];
-  look.cloak?.toArray(out, 4);
-  const hat = build === "male" ? hatOf(a, build) : -1;
-  out[7] =
-    (look.cloak ? WEARS.cloak : 0) +
-    (look.veil ? WEARS.veil : 0) +
-    (look.beard ? WEARS.beard : 0) +
-    (hat === 0 ? WEARS.cap : hat === 1 ? WEARS.straw : 0) +
-    (look.shoes === "boots" ? WEARS.boots : 0);
-  skin.toArray(out, 8);
-  // As dark as the texture of the full bodies' hair leaves it.
-  ink.set(look.hairColor).multiplyScalar(0.42).toArray(out, 12);
-  (look.dye ?? UNDYED).toArray(out, 16);
-  return out;
+/** Those in training, on guard and striking: how many moments of each. */
+const DRILL = [
+  ["Sword_Idle", 8],
+  ["Sword_Attack", 12],
+] as const;
+/** And the light figures of them, in loincloth and belt, sword in hand. */
+function drillLight(kit: Kit) {
+  const hand = kit.scene.getObjectByName("hand_r");
+  kit.scene.updateMatrixWorld(true);
+  const sword = RUDIS.geometry.clone();
+  if (hand) sword.applyMatrix4(hand.matrixWorld);
+  return bystanders(
+    kit,
+    20,
+    carve(
+      kit,
+      [
+        { part: "skin", g: part(kit, "body") },
+        { part: "cloth", g: part(kit, "wrap") },
+        { part: "hair", g: part(kit, LIGHT_HAIR.male) },
+        { part: "straw", g: ride(sword, kit.bones.indexOf("hand_r")) },
+      ],
+      DRILL.map(([clip, frames]) => ({ clip, frames })),
+      0.8,
+    ),
+    playing(
+      DRILL.map(([, n]) => n),
+      [0, DRILL[0][1]],
+    ),
+  );
 }
+
+/** The same look as `lookOf`, as numbers for a light figure. */
+const appearanceOf = (a: Agent, build: Build, look = lookOf(a, build)) =>
+  numbersOf(
+    look,
+    a.role === "gladiator"
+      ? // Of the two, the straw's colour is that of his wooden sword.
+        1
+      : build === "male"
+        ? hatOf(a, build)
+        : -1,
+  );
 
 function makeSlot(kit: Kit, build: Build): Slot {
   const look: Look = {
@@ -1083,8 +1078,8 @@ export default function Townspeople({ walk }: { walk: Walk }) {
     const root = new Group();
     root.name = "townspeople";
     for (const s of slots) root.add(s.model);
-    const light: Partial<Record<Build, Bystanders>> = {};
-    const lengths = [WALK, IDLE, TALK].map(
+    const light: Partial<Record<Build | "drill", Bystanders>> = {};
+    const lengths = [WALK, IDLE, TALK, GUARD, STRIKE].map(
       (k) => male.clips.find((c) => c.name === CLIPS[k])?.duration ?? 1,
     );
     const haulage = makeHaulage();
@@ -1159,11 +1154,20 @@ export default function Townspeople({ walk }: { walk: Walk }) {
             },
           ];
         },
-      ]),
+      ]).concat(() => {
+        const l = drillLight(crowd.kits.male);
+        return [
+          ...l.steps,
+          () => {
+            crowd.light.drill = l;
+            crowd.root.add(l.mesh);
+          },
+        ];
+      }),
     );
     return () => {
       stop();
-      for (const build of BUILDS) {
+      for (const build of [...BUILDS, "drill"] as const) {
         const l = crowd.light[build];
         l?.mesh.removeFromParent();
         l?.dispose();
@@ -1552,7 +1556,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
     const spare = { ...LIGHT };
     let full = true;
     let fresh = 0;
-    for (const build of BUILDS) light[build]?.begin();
+    for (const l of Object.values(light)) l.begin();
     const { camera } = three;
     camera.updateMatrixWorld();
     view.setFromProjectionMatrix(
@@ -1736,6 +1740,26 @@ export default function Townspeople({ walk }: { walk: Walk }) {
       }
       const tall = a.size * crowd.size[build];
       const broad = tall * (0.92 + pick(a.seed, 18) * 0.15);
+      if (a.role === "gladiator" && light.drill) {
+        // On guard, and every few seconds a stroke.
+        const every = 3.4 + pick(a.seed, 7) * 1.6;
+        const since = (time + pick(a.seed, 6) * every) % every;
+        const strikes = since < crowd.lengths[STRIKE];
+        light.drill.add(
+          p.x,
+          y,
+          p.z,
+          Math.atan2(p.dx, p.dz),
+          strikes
+            ? since / crowd.lengths[STRIKE]
+            : time / crowd.lengths[GUARD] + pick(a.seed, 6),
+          strikes ? 1 : 0,
+          broad,
+          tall,
+          looks,
+        );
+        continue;
+      }
       const doing: Doing = p.moving ? 0 : pick(a.seed, 5) < 0.45 ? 2 : 1;
       const clip = crowd.lengths[doing];
       const pace = p.moving ? strideOf(a.speed, tall, build) : 1;
@@ -1751,7 +1775,7 @@ export default function Townspeople({ walk }: { walk: Walk }) {
         looks,
       );
     }
-    for (const build of BUILDS) light[build]?.end();
+    for (const l of Object.values(light)) l.end();
     PEOPLE_STATE.near.set(px, pz, radius);
 
     // Keep the bodies already showing someone still chosen; free the rest.

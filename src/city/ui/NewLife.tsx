@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { Character, Sex } from "../life/model";
 import { lifeActions, useLife } from "../life/store";
 import { SKIN_TONES } from "../people/agents";
 import { COGNOMINA_F, COGNOMINA_M, NOMINA, ORIGINS } from "../people/identity";
 import { HAIR_COLORS, HAIRS } from "../walk/body";
 import { FACES } from "../walk/faces";
+import { setGuise, useGuise } from "../walk/guise";
 import { card, chip } from "./styles";
 
 const unique = <T,>(xs: readonly T[]) => [...new Set(xs)];
@@ -40,30 +40,20 @@ export default function NewLife() {
 }
 
 function Form() {
-  const [sex, setSex] = useState<Sex>("male");
+  // Their looks are worn as they are chosen, by the body behind the form.
+  const guise = useGuise();
+  const { sex, skin, hair, hairColor } = guise;
+  const face = guise.face ?? 0;
   const [nomen, setNomen] = useState(() => pick(FAMILIES));
-  const [cognomen, setCognomen] = useState(() => pick(COGNOMINA_M));
-  const [skin, setSkin] = useState(1);
-  const [face, setFace] = useState(0);
-  const [hair, setHair] = useState(0);
-  const [hairColor, setHairColor] = useState(0);
+  const [cognomen, setCognomen] = useState(() =>
+    pick(sex === "female" ? COGNOMINA_F : COGNOMINA_M),
+  );
   const [origin, setOrigin] = useState(() => pick(PLACES));
 
   const name = `${sex === "female" ? feminine(nomen) : nomen} ${cognomen}`;
   const hairs = HAIRS[sex];
 
-  const begin = () => {
-    const character: Character = {
-      name,
-      sex,
-      skin,
-      face,
-      hair: hairs[Math.min(hair, hairs.length - 1)],
-      hairColor: HAIR_COLORS[hairColor],
-      origin,
-    };
-    lifeActions.begin(character);
-  };
+  const begin = () => lifeActions.begin({ ...guise, name, origin });
 
   const label =
     "mb-1 block font-[family-name:var(--display)] text-[0.65rem] tracking-[0.16em] text-[var(--terracotta)]";
@@ -71,12 +61,11 @@ function Form() {
     `${chip} ${on ? "border-[var(--terracotta)] text-[var(--terracotta)]" : ""}`;
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[rgba(43,33,24,0.35)] p-4">
+    <div className="pointer-events-none fixed inset-0 z-20 flex items-end p-3 sm:items-center sm:p-4 sm:pl-12 short:pl-4">
       <div
         role="dialog"
-        aria-modal="true"
         aria-labelledby="new-life-title"
-        className={`${card} max-h-full w-full max-w-md overflow-y-auto rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
+        className={`${card} pointer-events-auto max-h-[56dvh] w-full overflow-y-auto sm:max-h-full sm:max-w-md rounded-md px-5 py-4 text-sm text-[var(--ink)]`}
       >
         <h2
           id="new-life-title"
@@ -138,9 +127,7 @@ function Form() {
                     className={choice(sex === s)}
                     onClick={() => {
                       if (s === sex) return;
-                      setSex(s);
-                      setHair(0);
-                      setFace(0);
+                      setGuise({ sex: s });
                       setCognomen(
                         pick(s === "female" ? COGNOMINA_F : COGNOMINA_M),
                       );
@@ -160,7 +147,7 @@ function Form() {
                     type="button"
                     aria-label={`Skin tone ${i + 1}`}
                     aria-pressed={skin === i}
-                    onClick={() => setSkin(i)}
+                    onClick={() => setGuise({ skin: i })}
                     className={`size-6 rounded-full border-2 ${skin === i ? "border-[var(--terracotta)]" : "border-transparent"}`}
                     style={{ background: tone }}
                   />
@@ -178,7 +165,7 @@ function Form() {
                   type="button"
                   aria-pressed={face === i}
                   className={choice(face === i)}
-                  onClick={() => setFace(i)}
+                  onClick={() => setGuise({ face: i })}
                 >
                   {f.name}
                 </button>
@@ -190,13 +177,13 @@ function Form() {
             <div>
               <span className={label}>HAIR</span>
               <div className="flex flex-wrap gap-1">
-                {hairs.map((h, i) => (
+                {hairs.map((h) => (
                   <button
                     key={h}
                     type="button"
-                    aria-pressed={hair === i}
-                    className={choice(hair === i)}
-                    onClick={() => setHair(i)}
+                    aria-pressed={hair === h}
+                    className={choice(hair === h)}
+                    onClick={() => setGuise({ hair: h })}
                   >
                     {HAIR_NAMES[h] ?? h}
                   </button>
@@ -211,9 +198,9 @@ function Form() {
                     key={c}
                     type="button"
                     aria-label={`Hair colour ${i + 1}`}
-                    aria-pressed={hairColor === i}
-                    onClick={() => setHairColor(i)}
-                    className={`size-6 rounded-full border-2 ${hairColor === i ? "border-[var(--terracotta)]" : "border-transparent"}`}
+                    aria-pressed={hairColor === c}
+                    onClick={() => setGuise({ hairColor: c })}
+                    className={`size-6 rounded-full border-2 ${hairColor === c ? "border-[var(--terracotta)]" : "border-transparent"}`}
                     style={{ background: c }}
                   />
                 ))}
@@ -238,7 +225,7 @@ function Form() {
           </div>
         </div>
 
-        <div className="mt-5 flex items-center justify-between gap-2">
+        <div className="sticky -bottom-4 -mx-5 -mb-4 mt-3 flex items-center justify-between gap-2 border-t border-[var(--line)]/60 bg-[var(--card)] px-5 py-3">
           <button
             type="button"
             className={chip}

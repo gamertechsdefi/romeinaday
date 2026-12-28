@@ -269,7 +269,13 @@ function Menu() {
               guest &&
               item("box", "Save", () => lifeActions.showAccount("save"))}
             {!living &&
-              item("home", "Start page", () => city.showLanding(true))}
+              online &&
+              item("coin", name ? "Continue" : "Start a life", () =>
+                lifeActions.join(),
+              )}
+            {!living &&
+              item("home", "Front page", () => city.showLanding(true))}
+            {living && item("door", "Leave", () => lifeActions.leave())}
           </div>
           <div className="mt-3">
             <TimeControl menu />

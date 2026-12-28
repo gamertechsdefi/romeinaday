@@ -14,6 +14,9 @@ const SIGHTS = {
     "#d9a441",
     "#3b2418",
   ],
+  ludus: ["GLADIATOR SCHOOL", "Beside the Colosseum", "#3f4a2f", "#f3ead6"],
+  pantheon: ["THE PANTHEON", "Temple of all the gods", "#e6dcc6", "#2f5566"],
+  markets: ["THE MARKETS", "Buy here, sell there", "#7a3b52", "#f6e6c4"],
 } as const;
 export type Sight = keyof typeof SIGHTS;
 

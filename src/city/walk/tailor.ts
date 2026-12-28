@@ -339,6 +339,21 @@ export function tailor(body: SkinnedMesh, sex: Sex, height?: number) {
   const spin = (q: number) => (q - 0.5) * TAU;
   const point = (f: number, a: number, r: number) =>
     [cx + Math.sin(a) * r, f, cz + Math.cos(a) * r] as const;
+  /** A woman's shoulders slope away below the edge of the neck, which would
+   * stand off them like a collar: how far to let it down to lie on them, most
+   * at the sides, and evenly, or the cloth would tear. */
+  let slope = 0;
+  if (sex === "female") {
+    const out = tunicAt(top, Math.PI / 2)[0];
+    let on = 0;
+    for (const i of trunk)
+      if (Math.abs(Math.abs(X[i] - cx) - out) < 0.01) on = Math.max(on, Y[i]);
+    slope = Math.min(0.045, Math.max(0, top - on - 0.006));
+  }
+  const settle = (f: number, a: number) =>
+    slope *
+    smooth(0.79, top, f) *
+    Math.abs(Math.sin(a)) ** (Math.cos(a) > 0 ? 2 : 0.8);
   sheet(tunic, 13, 56, (r, q) => {
     const f = top + (belt - top) * r;
     const a = spin(q);
@@ -346,7 +361,7 @@ export function tailor(body: SkinnedMesh, sex: Sex, height?: number) {
     // The neck is cut a little lower in front.
     const low = 0.014 * smooth(0.81, 0.846, f) * Math.max(0, Math.cos(a));
     const [x, y, z] = point(f - low, a, reach);
-    return [x, y, z, shade, PIECE.tunic];
+    return [x, y - settle(f, a), z, shade, PIECE.tunic];
   });
   sheet(tunic, sex === "male" ? 9 : 15, 56, (r, q) => {
     const f = belt + (hem - belt) * r;
@@ -366,6 +381,51 @@ export function tailor(body: SkinnedMesh, sex: Sex, height?: number) {
     );
     return [x, y, z, r === 0.5 ? 1 : 0.7, PIECE.belt];
   });
+
+  // A fighter's loincloth: folded low before and behind, higher at the hips,
+  // under a broad belt; it lies on the body itself.
+  const wrap = cut();
+  const WAIST = 0.6;
+  const girdle = (f: number, a: number) => trunkAt(Math.max(f, HIP))(a);
+  // Stiff leather, which bridges the hollows of the back.
+  const stiff = (a: number) => {
+    let r = 0;
+    for (const f of [WAIST - 0.02, WAIST, WAIST + 0.02])
+      for (const d of [-0.3, 0, 0.3])
+        r = Math.max(r, girdle(f, a + d) * Math.cos(d));
+    return r;
+  };
+  sheet(wrap, 7, 48, (r, q) => {
+    const a = spin(q);
+    const front = Math.max(0, Math.cos(a)) ** 6;
+    const back = Math.max(0, -Math.cos(a)) ** 3;
+    const f = WAIST + (0.452 - 0.05 * front - 0.02 * back - WAIST) * r;
+    const k = folds(a, r) * 0.6 + 0.4 * Math.sin(3 * a + r * 4);
+    const out = girdle(f, a) * (1 + 0.1 * r) + 0.007 + (0.003 + 0.006 * r) * k;
+    const [x, y, z] = point(f, a, out);
+    return [x, y, z, (0.72 + 0.26 * smooth(0, 0.3, r)) * (1 + 0.16 * k), 0];
+  });
+  sheet(wrap, 4, 48, (r, q) => {
+    const a = spin(q);
+    const f = WAIST + 0.022 - 0.044 * r;
+    const edge = r === 0 || r === 1;
+    const [x, y, z] = point(f, a, stiff(a) + (edge ? 0.005 : 0.008));
+    return [x, y, z, edge ? 0.55 : 1, PIECE.belt];
+  });
+  // The leather bands a charioteer is strapped up in, over his tunic.
+  const straps = cut();
+  for (let k = 0; k < 5; k++) {
+    const mid = belt + 0.032 + k * 0.026;
+    sheet(straps, 2, 40, (r, q) => {
+      const a = spin(q);
+      const f = mid + (0.5 - r) * 0.017 + 0.004 * Math.sin(a + k * 2);
+      const [reach] = tunicAt(f, a);
+      const edge = r !== 0.5;
+      const [x, y, z] = point(f, a, reach + (edge ? 0.001 : 0.004));
+      return [x, y, z, edge ? 0.6 : 1, PIECE.belt];
+    });
+  }
+
   for (const side of [-1, 1]) {
     const mine = arms.filter((i) => X[i] * side > 0);
     let x0 = 1;
@@ -428,6 +488,11 @@ export function tailor(body: SkinnedMesh, sex: Sex, height?: number) {
   return {
     limbs,
     tunic: sew(tunic, HANG[sex], hem),
+    /** Made when asked for: most never wear them. */
+    extras: {
+      wrap: () => sew(wrap, 0.3, 0.4),
+      straps: () => sew(straps, 0, hem),
+    },
     measure: { base: minY, height: H } satisfies Measure,
   };
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { openPanel, useCrime } from "../crime/state";
 import { SECONDS_PER_HOUR } from "../life/clock";
 import { canRide, journey, loafPrice, RENT_WEEK, TRADES } from "../life/model";
@@ -440,7 +439,7 @@ export default function LifeHud() {
             </span>
           </p>
           <GoalPointer className="mt-2 border-t border-[var(--line)]/60 pt-2" />
-          <div className="mt-2 flex gap-1.5 [&>button]:flex-1">
+          <div className="mt-2 flex gap-1 [&>button]:flex-1 [&>button]:px-1.5">
             {guest && (
               <button
                 type="button"
@@ -472,6 +471,14 @@ export default function LifeHud() {
             >
               Map
             </button>
+            <button
+              type="button"
+              className={`${chip} py-0.5 text-[0.65rem] max-sm:!px-2`}
+              title="Back to the front page. This life is kept."
+              onClick={() => lifeActions.leave()}
+            >
+              Leave
+            </button>
           </div>
         </section>
       )}
@@ -481,66 +488,5 @@ export default function LifeHud() {
       <Asleep />
       <Summary />
     </>
-  );
-}
-
-/** Start a new life or carry on the one saved. */
-export function LifeButtons() {
-  const life = useLife((s) => s.life);
-  const status = useLife((s) => s.status);
-  useEffect(() => lifeActions.connect(), []);
-  const btn =
-    "w-full rounded px-3 py-1.5 font-[family-name:var(--display)] text-xs font-bold tracking-[0.12em] touch:min-h-11 transition-colors";
-  if (status !== "online") {
-    return (
-      <button
-        type="button"
-        disabled
-        className={`${btn} bg-[var(--terracotta)] text-[var(--parchment)] opacity-50`}
-        title="Lives are kept on the game server"
-      >
-        {status === "offline" ? "CITY OFFLINE" : "CONNECTING…"}
-      </button>
-    );
-  }
-  if (!life) {
-    return (
-      <button
-        type="button"
-        onClick={() => lifeActions.create(true)}
-        className={`${btn} border border-[var(--terracotta)] py-2 text-[var(--terracotta)] hover:bg-[var(--terracotta)]/10`}
-      >
-        START A LIFE
-      </button>
-    );
-  }
-  return (
-    <div className="flex gap-1">
-      <button
-        type="button"
-        onClick={() => lifeActions.resume()}
-        title={`Carry on as ${life.character.name}`}
-        className={`${btn} flex-1 py-3 bg-[var(--terracotta)] text-[var(--parchment)] hover:opacity-90`}
-      >
-        CONTINUE AS {life.character.name.split(" ")[1]?.toUpperCase() ?? "YOU"}
-      </button>
-      <button
-        type="button"
-        className={chip}
-        title="Start again (this life is lost)"
-        onClick={() => {
-          if (
-            window.confirm(
-              `Start again? ${life.character.name}'s life will be lost for good.`,
-            )
-          ) {
-            lifeActions.forget();
-            lifeActions.create(true);
-          }
-        }}
-      >
-        New
-      </button>
-    </div>
   );
 }

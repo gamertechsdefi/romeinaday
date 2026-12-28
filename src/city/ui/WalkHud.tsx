@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { openPanel, useCrime } from "../crime/state";
 import { LANDMARKS } from "../data/landmarks";
 import { readHash, writeHash } from "../lib/hash";
-import { useLife } from "../life/store";
+import { lifeActions, useLife } from "../life/store";
 import { city, useCity } from "../state/store";
 import { useTouch } from "../walk/input";
 import { useGuide } from "../xeus/guide";
@@ -22,6 +22,8 @@ function Quest() {
   const n = LANDMARKS.length;
   const health = useCrime((s) => s.health);
   const purse = useCrime((s) => s.purse);
+  const online = useLife((s) => s.status === "online");
+  const saved = useLife((s) => s.life !== null);
   return (
     <section
       aria-label="Sights of Rome"
@@ -61,6 +63,26 @@ function Quest() {
         >
           Map
         </button>
+      </div>
+      <div className="mt-2 flex items-center gap-1.5 border-t border-[var(--line)]/60 pt-2 text-[0.65rem]">
+        <span className="flex-1 italic text-[var(--ink-soft)]">Visiting</span>
+        <button
+          type="button"
+          className={`${chip} py-0.5 text-[0.65rem]`}
+          onClick={() => city.showLanding(true)}
+        >
+          Front page
+        </button>
+        {online && (
+          <button
+            type="button"
+            className={`${chip} border-[var(--terracotta)] py-0.5 text-[0.65rem] text-[var(--terracotta)]`}
+            title="Your own name, work and coins, among other players"
+            onClick={() => lifeActions.join()}
+          >
+            {saved ? "Continue my life" : "Start a life"}
+          </button>
+        )}
       </div>
     </section>
   );

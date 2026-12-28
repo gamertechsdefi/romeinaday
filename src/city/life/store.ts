@@ -19,6 +19,7 @@ import {
   toCells,
 } from "../crime/state";
 import type { Table } from "../dice/rules";
+import { homeStart } from "../homes/plan";
 import {
   blow,
   farPlayers,
@@ -433,6 +434,29 @@ export const lifeActions = {
   /** Go down into the streets and live it. */
   resume() {
     if (state.life && state.status === "online") enter();
+  },
+
+  /** From the streets, a visitor becomes a player: back into the life there
+   * is, or to the form for a new one, over the front page. */
+  join() {
+    if (state.living) return;
+    if (state.life) return lifeActions.resume();
+    city.showLanding(true);
+    if (state.status === "online") set({ creating: true });
+  },
+
+  /** Out of the life, which the server keeps, and back to the front page. */
+  leave() {
+    if (!state.living) return;
+    // Off the streets altogether, so that nothing of it is left behind (see
+    // subscribeCity above), and on foot at home again.
+    city.walk(false);
+    const { x, z, yaw, y } = homeStart();
+    Object.assign(PLAYER, { x, z, yaw, standFrom: y, placed: true });
+    setTimeout(() => {
+      city.showLanding(true);
+      city.walk(true);
+    }, 80);
   },
 
   /** Give up this life, for good. */

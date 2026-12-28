@@ -15,7 +15,7 @@ import { prayerAt, roomIn } from "../homes/plan";
 import { homeNow, showHome } from "../homes/state";
 import { objective } from "../life/objective";
 import { placeAt } from "../life/places";
-import { getLife, useLife } from "../life/store";
+import { getLife, lifeActions, useLife } from "../life/store";
 import { EMPEROR } from "../names";
 import { playNow } from "../play/state";
 import { HORSE } from "../ride/horse";
@@ -175,7 +175,12 @@ function living(): Answer {
   if (status === "online")
     return {
       text: "You are my guest: look at everything. To work, earn and rise, start a life.",
-      deeds: [{ label: "Start a life", run: () => city.showLanding(true) }],
+      deeds: [
+        {
+          label: life ? "Continue my life" : "Start a life",
+          run: () => lifeActions.join(),
+        },
+      ],
     };
   return {
     text: "You are my guest: look at everything. You can't start a life just now, because the city's records are closed.",

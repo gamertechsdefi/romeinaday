@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Group, PerspectiveCamera } from "three";
 import { DUEL, duelStep, shieldNow } from "../arena/duel";
 import { RING } from "../arena/ring";
@@ -69,7 +69,7 @@ import {
 import { TRACK_Y } from "../landmarks/circusPlan";
 import { interactionAt } from "../life/interact";
 import LifeProps from "../life/LifeProps";
-import { canRide, limits } from "../life/model";
+import { type Character, canRide, limits } from "../life/model";
 import { lifePlaces, placeAt } from "../life/places";
 import { getLife, lifeActions, moveFlags, useLife } from "../life/store";
 import { serverNow } from "../net/presence";
@@ -122,6 +122,7 @@ import { guide } from "../xeus/guide";
 import { XEUS } from "../xeus/state";
 import Citizen, { newPose } from "./Citizen";
 import { bodiesNow, forgetBodies, meet, stands, TOUCH } from "./contact";
+import { useGuise } from "./guise";
 import { hasty, INPUT, releasePad, setTouch } from "./input";
 import Others from "./Others";
 import { createWalk, loadPhysics, type Walk } from "./physics";
@@ -252,10 +253,19 @@ export default function Walker() {
   /** In the water, eased, for the camera; and where they last stood dry. */
   const afloat = useRef(0);
   const dry = useRef({ x: SPAWN.x, y: 0, z: SPAWN.z });
-  // In a life, the body is the character's own.
-  const character = useLife((s) =>
-    s.living ? (s.life?.character ?? null) : null,
+  // With a life, the body is the character's own; without, or while a new one
+  // is being made, the one chosen on the front page. As text, for the server
+  // sends the life again at every change, and the body is made only once.
+  const mine = useLife((s) =>
+    s.life && !s.creating ? JSON.stringify(s.life.character) : null,
   );
+  const guise = useGuise();
+  const character = useMemo<Character>(
+    () => (mine ? JSON.parse(mine) : guise),
+    [mine, guise],
+  );
+  /** Stood before the camera, while a new life is being made. */
+  const posing = useRef(false);
 
   const figure = useRef<Group>(null);
   const pose = useRef(newPose());
@@ -402,6 +412,11 @@ export default function Walker() {
     const all = new Set(Object.values(KEYS).flat());
     const down = (e: KeyboardEvent) => {
       if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Nobody walks off in the middle of the form for a new life.
+      if (getLife().creating) {
+        if (e.key === "Escape" && !getLife().account) lifeActions.create(false);
+        return;
+      }
       if (e.key === "Escape") {
         // The streets are the game: Esc only closes what is open on top
         // (a monument's story closes itself, see InfoPanel).
@@ -651,6 +666,24 @@ export default function Walker() {
     const keys = pressed.current;
     const held = (k: string[]) => k.some((c) => keys.has(c));
     const o = orbit.current;
+
+    // Seen from the front while they choose their looks, and from behind again.
+    const poses = getLife().creating;
+    if (poses !== posing.current) {
+      posing.current = poses;
+      o.yaw = PLAYER.yaw + (poses ? 0.3 : Math.PI);
+      if (!poses) {
+        camera.clearViewOffset();
+        camera.updateProjectionMatrix();
+      }
+    }
+    if (poses) {
+      // On a narrow screen the form is below: the picture moves up from it.
+      const { clientWidth: w, clientHeight: h } = gl.domElement;
+      if (w < 640) camera.setViewOffset(w, h, 0, h * 0.27, w, h);
+      else camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
 
     // Input, turned to follow the camera: forward is away from it.
     const ahead =

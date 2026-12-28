@@ -39,6 +39,8 @@ export type CityState = {
   walkAlt: string | null;
   /** The landing page over the first view, until the visitor sets off. */
   landing: boolean;
+  /** They have set off from it before, this visit. */
+  begun: boolean;
   /** The full map of the city is open (M). */
   mapOpen: boolean;
   /** A monument the player has marked to head for, by landmark id. */
@@ -65,6 +67,7 @@ const initial: CityState = {
   walkHint: null,
   walkAlt: null,
   landing: true,
+  begun: false,
   mapOpen: false,
   waypoint: null,
   discovered: [],
@@ -140,7 +143,7 @@ export const city = {
   },
   /** Show or put away the landing page. */
   showLanding(on: boolean) {
-    if (on !== state.landing) set({ landing: on });
+    if (on !== state.landing) set({ landing: on, begun: state.begun || !on });
   },
   /** Come down into the streets, or go back up to the view from the sky. */
   walk(on: boolean) {
@@ -149,6 +152,7 @@ export const city = {
       walking: on,
       // Going up to the sky is a choice made: the landing page has done its work.
       landing: on ? state.landing : false,
+      begun: on && state.begun,
       // The street view has the camera to itself.
       following: false,
       selected: on ? null : state.selected,

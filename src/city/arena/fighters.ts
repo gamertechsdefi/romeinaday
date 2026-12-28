@@ -3,163 +3,66 @@
  * (or a player's own bout) says a fighter is. Used by the Colosseum's show
  * and by Opponent.tsx.
  */
-import {
-  BoxGeometry,
-  Color,
-  CylinderGeometry,
-  MeshStandardMaterial,
-  SphereGeometry,
-  Vector3,
-} from "three";
+import { Color, Vector3 } from "three";
 import { SAND } from "../landmarks/colosseumPlan";
 import { restyle } from "../walk/body";
-import { aim, type Body, blend, gait, group, piece } from "./performer";
+import type { Guards } from "../walk/cloth";
+import { HELD, helmet, shield, shoulderPlate, weapon } from "./gear";
+import { aim, type Body, blend, gait } from "./performer";
 import type { Fighter, Kind, Pose } from "./show";
 
-/* ------------------------------------------------------------- the gear */
-
-export const METAL = {
-  iron: new MeshStandardMaterial({
-    color: "#aeb0ae",
-    metalness: 0.75,
-    roughness: 0.35,
-  }),
-  bronze: new MeshStandardMaterial({
-    color: "#b8863c",
-    metalness: 0.7,
-    roughness: 0.38,
-  }),
-  wood: new MeshStandardMaterial({ color: "#7a5636", roughness: 0.9 }),
-  red: new MeshStandardMaterial({ color: "#9c2f22", roughness: 0.75 }),
-  blue: new MeshStandardMaterial({ color: "#2f5470", roughness: 0.75 }),
-  net: new MeshStandardMaterial({
-    color: "#cbb98f",
-    roughness: 1,
-    wireframe: true,
-  }),
+/** What each kind has on arms and legs, and the colour of his loincloth. */
+const WEAR: Record<Kind, { cloth: Color; belt: Color; guards: Guards }> = {
+  murmillo: {
+    cloth: new Color("#b8a886"),
+    belt: new Color("#8a6126"),
+    guards: { arm: "r", left: 0.2 },
+  },
+  secutor: {
+    cloth: new Color("#8f2f22"),
+    belt: new Color("#6b4a24"),
+    guards: { arm: "r", left: 0.2, metal: "iron" },
+  },
+  thraex: {
+    cloth: new Color("#c98f3a"),
+    belt: new Color("#8a6126"),
+    guards: { arm: "r", left: 0.27, right: 0.27 },
+  },
+  retiarius: {
+    cloth: new Color("#3f6a78"),
+    belt: new Color("#8a6126"),
+    guards: { arm: "l" },
+  },
 };
-
-/** In the hand, the blade runs along +z. */
-function weapon(kind: Kind) {
-  if (kind === "retiarius") {
-    const shaft = new CylinderGeometry(0.018, 0.018, 1.9, 6).rotateX(
-      Math.PI / 2,
-    );
-    const tine = new CylinderGeometry(0.002, 0.012, 0.26, 5).rotateX(
-      Math.PI / 2,
-    );
-    return group(
-      piece(shaft, METAL.wood, 0, 0, 0.25),
-      piece(new BoxGeometry(0.2, 0.02, 0.03), METAL.iron, 0, 0, 1.2),
-      ...[-0.09, 0, 0.09].map((x) => piece(tine, METAL.iron, x, 0, 1.33)),
-    );
-  }
-  const long = kind === "thraex" ? 0.4 : 0.52;
-  return group(
-    piece(new BoxGeometry(0.05, 0.014, long), METAL.iron, 0, 0, 0.1 + long / 2),
-    piece(new BoxGeometry(0.12, 0.03, 0.03), METAL.bronze, 0, 0, 0.08),
-    piece(new BoxGeometry(0.03, 0.03, 0.16), METAL.wood),
-  );
-}
-
-/** Worn on the head, centred on the skull. */
-function helmet(kind: Kind) {
-  if (kind === "retiarius") return null;
-  const dome = new SphereGeometry(0.15, 18, 12);
-  const metal = kind === "secutor" ? METAL.iron : METAL.bronze;
-  const g = group(piece(dome.scale(0.92, 1.12, 1.05), metal));
-  // Eye holes.
-  for (const x of [-0.05, 0.05])
-    g.add(
-      piece(
-        new SphereGeometry(0.02, 8, 6),
-        new MeshStandardMaterial({ color: "#14100c" }),
-        x,
-        0.02,
-        0.145,
-      ),
-    );
-  if (kind === "secutor")
-    // Smooth, with a low fin: nothing for the net to catch.
-    g.add(piece(new BoxGeometry(0.012, 0.09, 0.26), metal, 0, 0.16, 0));
-  else {
-    g.add(
-      piece(
-        new CylinderGeometry(0.24, 0.25, 0.012, 20),
-        metal,
-        0,
-        kind === "murmillo" ? 0.06 : 0.08,
-        0.01,
-      ),
-      piece(
-        new BoxGeometry(0.03, 0.16, 0.32),
-        kind === "murmillo" ? METAL.red : METAL.blue,
-        0,
-        0.22,
-        -0.01,
-      ),
-    );
-  }
-  return g;
-}
-
-/** On the left arm, its face to +z. */
-function shield(kind: Kind) {
-  if (kind === "retiarius")
-    return piece(new SphereGeometry(0.2, 9, 7).scale(1, 1.3, 0.5), METAL.net);
-  if (kind === "thraex")
-    return group(
-      piece(new BoxGeometry(0.5, 0.52, 0.03), METAL.blue),
-      piece(
-        new SphereGeometry(0.07, 10, 8).scale(1, 1, 0.6),
-        METAL.bronze,
-        0,
-        0,
-        0.02,
-      ),
-    );
-  // The tall curved shield: a slice of a cylinder.
-  const board = new CylinderGeometry(
-    0.5,
-    0.5,
-    0.98,
-    14,
-    1,
-    true,
-    -0.62,
-    1.24,
-  ).translate(0, 0, -0.42);
-  const face = (kind === "secutor" ? METAL.blue : METAL.red).clone();
-  face.side = 2;
-  return group(
-    piece(board, face),
-    piece(new BoxGeometry(0.03, 0.9, 0.02), METAL.bronze, 0, 0, 0.09),
-    piece(
-      new SphereGeometry(0.08, 10, 8).scale(1, 1.2, 0.6),
-      METAL.bronze,
-      0,
-      0,
-      0.09,
-    ),
-  );
-}
+/** Black, browns and one fair: by the man. */
+const HAIR = ["#2b1d14", "#3a2a20", "#1f1813", "#5a3f2c", "#6e4a2e"];
 
 /** Arm and dress a body as someone else. */
 export function equip(b: Body, f: Fighter) {
   if (b.as === f) return;
   b.as = f;
-  for (const g of [b.weapon, b.helmet, b.shield]) g.clear();
+  for (const g of [b.weapon, b.helmet, b.shield, b.shoulder]) g.clear();
   b.weapon.add(weapon(f.kind));
   const h = helmet(f.kind);
   if (h) b.helmet.add(h);
   b.shield.add(shield(f.kind));
+  if (f.kind === "retiarius") b.shoulder.add(shoulderPlate());
+  const { cloth, belt, guards } = WEAR[f.kind];
   restyle(b.model.children[0], {
-    cloth: new Color("#efe8da"),
+    cloth,
+    wrap: cloth,
+    belt,
+    guards,
+    trim: "plain",
     skin: f.skin,
-    face: (f.skin * 2 + f.kind.length) % 6,
+    face: (f.skin * 2 + f.name.length) % 6,
     stubble: 0.8,
-    hair: "Hair_Buzzed",
-    hairColor: "#2b1d14",
+    // Only the net man's is seen: the others' is cropped for the helmet.
+    hair:
+      f.kind === "retiarius" && f.name.length % 2
+        ? "Hair_Curls"
+        : "Hair_Buzzed",
+    hairColor: HAIR[(f.name.length + f.skin) % HAIR.length],
     beard: f.kind === "retiarius",
     bare: true,
   });
@@ -198,11 +101,14 @@ export function drive(b: Body, p: Pose, dt: number) {
   aim(b, "calf_l", "foot_l", [0, -1, 0.02], p.kneel);
   aim(b, "thigh_r", "calf_r", [-0.08, -1, 0.05], p.kneel);
   aim(b, "calf_r", "foot_r", [0, -0.12, -1], p.kneel);
-  // The left arm carries the shield before him, higher to take a blow.
+  const { kind } = b.as as Fighter;
+  // The left arm carries the shield before him, higher to take a blow: the
+  // forearm across behind it, or out with the net.
   const won = b.as && p.armed && p.raise > 0;
   const held = 1 - p.kneel;
   aim(b, "upperarm_l", "lowerarm_l", [0.35, -0.8 + 0.5 * p.guard, 0.6], held);
-  aim(b, "lowerarm_l", "hand_l", [-0.3, 0.15 + 0.4 * p.guard, 0.9], held);
+  const across = kind === "retiarius" ? -0.3 : -0.8;
+  aim(b, "lowerarm_l", "hand_l", [across, 0.15 + 0.4 * p.guard, 0.6], held);
   if (won) {
     aim(b, "upperarm_r", "lowerarm_r", [-0.35, 1, 0.1], p.raise);
     aim(b, "lowerarm_r", "hand_r", [-0.05, 1, 0.1], p.raise);
@@ -216,8 +122,14 @@ export function drive(b: Body, p: Pose, dt: number) {
   // Beside the forearm, its face the way he faces.
   b.bone.lowerarm_l.getWorldPosition(p0);
   b.bone.hand_l.getWorldPosition(p1);
-  p0.lerp(p1, 0.7);
+  p0.lerp(p1, kind === "retiarius" ? 1 : 0.95);
   b.shield.position.copy(b.model.worldToLocal(p0));
-  b.shield.position.z += 0.1;
+  b.shield.position.z += HELD[kind];
+  // Leaning into a blow, never with his face through a tall one.
+  if (kind === "murmillo" || kind === "secutor") {
+    b.helmet.getWorldPosition(p1);
+    const face = b.model.worldToLocal(p1).z + 0.34;
+    b.shield.position.z = Math.max(b.shield.position.z, face);
+  }
   b.shield.rotation.set(-0.12 * p.guard, 0.15, 0);
 }

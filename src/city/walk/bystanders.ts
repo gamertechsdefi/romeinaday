@@ -11,6 +11,7 @@ import {
   AnimationMixer,
   BufferAttribute,
   BufferGeometry,
+  Color,
   DataTexture,
   DoubleSide,
   DynamicDrawUsage,
@@ -26,8 +27,9 @@ import {
   RGBAFormat,
   Vector3,
 } from "three";
+import { SKIN_TONES } from "../people/agents";
 import { bear, recline } from "./bear";
-import { type Kit, lying } from "./body";
+import { type Kit, type Look, lying } from "./body";
 import { posedBones } from "./cloak";
 import { ride, skinned, smooth } from "./shape";
 
@@ -54,12 +56,29 @@ const POSES = [
   // Lying back in a litter: only the grown.
   ["Idle_Loop", 4, "back"],
 ] as const;
-type Held = "l" | "r" | "back";
 /** Which of the poses a body is given. */
 const posesOf = (kit: Kit) =>
   POSES.map(([, , held]) =>
     !held ? true : !kit.child && (held === "back" || kit.sex === "male"),
   );
+
+/** So many moments of a clip, held as `hold` has it once the clip is played. */
+export type Take = {
+  clip: string;
+  frames: number;
+  hold?: (b: Parameters<typeof bear>[0], share: number) => void;
+  /** Lying back: the skirts go with the legs. */
+  laid?: boolean;
+};
+const streetTakes = (kit: Kit): Take[] =>
+  POSES.filter((_, i) => posesOf(kit)[i]).map(([clip, frames, held]) => ({
+    clip,
+    frames,
+    laid: held === "back",
+    hold: held === "back" ? recline : held ? (b) => bear(b, held) : undefined,
+  }));
+
+export type Source = { part: Part; g: BufferGeometry | null };
 
 /** Walking, standing, talking; bearing on the left shoulder or the right;
  * and lying back. */
@@ -88,8 +107,17 @@ const INSTANCED = [
 
 type Any = BufferAttribute | InterleavedBufferAttribute;
 
-/** One kind of body, made light. */
-function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
+/**
+ * One kind of body, made light: the coarser its `grain`, the fewer points.
+ * `steps` are still to be run, in order, before it can be shown.
+ */
+export function carve(
+  kit: Kit,
+  parts: Source[],
+  takes: Take[] = streetTakes(kit),
+  grain = 1,
+) {
+  const sources = parts.flatMap(({ part, g }) => (g ? [{ part, g }] : []));
   const body = skinned(kit.scene)[0];
   const { base, height: H } = kit.measure;
   const { at: headAt, scale } = kit.head;
@@ -109,13 +137,14 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
       p.fromBufferAttribute(position, i);
       const head = p.y > headAt.y - 0.03 * scale && part !== "cloak";
       const size =
-        part === "cloth"
+        grain *
+        (part === "cloth"
           ? 0.095
           : part === "cloak"
             ? 0.115
             : head
               ? 0.041 * scale
-              : 0.066;
+              : 0.066);
       // The top of a sleeve is one with the shoulder it is sewn to.
       const w = part === "cloth" && aFit ? aFit.getW(i) : 0;
       const piece = w < 1.35 ? 0 : Math.floor(w);
@@ -168,9 +197,9 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
   const carried: number[] = [];
   // And how the clothes are carried by someone lying back.
   const laid: number[] = [];
-  const has = posesOf(kit);
+  const lies = takes.some((t) => t.laid);
   const loose = sources.map(({ part, g }) =>
-    has[5] && part === "cloth" ? lying(kit, g) : g,
+    lies && part === "cloth" ? lying(kit, g) : g,
   );
   members.forEach(({ source, of }, k) => {
     const { position, normal, skinIndex, skinWeight } =
@@ -198,8 +227,7 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
   const upright = new Float32Array(carried);
   const lain = new Float32Array(laid);
 
-  const kept = POSES.filter((_, i) => has[i]);
-  const FRAMES = kept.reduce((a, [, q]) => a + q, 0);
+  const FRAMES = takes.reduce((a, t) => a + t.frames, 0);
   const data = new Float32Array(n * FRAMES * 4);
   const bone: Record<string, Object3D> = {};
   kit.scene.traverse((o) => {
@@ -210,13 +238,12 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
   const mixer = new AnimationMixer(kit.scene);
   let row = 0;
   /** One pose. The body is left as it was after each. */
-  const bake = (name: string, share: number, line: number, held?: Held) => {
-    const clip = kit.clips.find((c) => c.name === name);
+  const bake = (take: Take, share: number, line: number) => {
+    const clip = kit.clips.find((c) => c.name === take.clip);
     if (clip) {
       mixer.clipAction(clip).reset().play();
       mixer.setTime(clip.duration * share);
-      if (held === "back") recline({ model: kit.scene, bone });
-      else if (held) bear({ model: kit.scene, bone }, held);
+      take.hold?.({ model: kit.scene, bone }, share);
     }
     kit.scene.updateMatrixWorld(true);
     const moved = posedBones(body);
@@ -225,7 +252,7 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
     kit.legs.at.forEach((q, i) => {
       joints[i].copy(q).applyMatrix4(moved[kit.legs.bones[i]]);
     });
-    const by = held === "back" ? lain : upright;
+    const by = take.laid ? lain : upright;
     let i = 0;
     for (let k = 0; k < n; k++) {
       p.set(0, 0, 0);
@@ -246,16 +273,16 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
           turned.z += w * (e[2] * nx + e[6] * ny + e[10] * nz);
         }
       }
-      if (held !== "back") giveWay(p, fit, k * 4, joints, kit.legs.skirt);
+      if (!take.laid) giveWay(p, fit, k * 4, joints, kit.legs.skirt);
       const o = (line * n + k) * 4;
       p.toArray(data, o);
       data[o + 3] = packed(turned);
     }
   };
-  const steps = kept.flatMap(([name, frames, held]) =>
-    Array.from({ length: frames }, (_, f) => {
+  const steps: (() => void)[] = takes.flatMap((take) =>
+    Array.from({ length: take.frames }, (_, f) => {
       const line = row++;
-      return () => bake(name, f / frames, line, held);
+      return () => bake(take, f / take.frames, line);
     }),
   );
 
@@ -274,8 +301,12 @@ function carve(kit: Kit, sources: { part: Part; g: BufferGeometry }[]) {
   g.setAttribute("aFit", new Float32BufferAttribute(fit, 4));
   g.setAttribute("aFace", new Float32BufferAttribute(face, 3));
   g.setIndex(index);
+  steps.push(() => {
+    poses.needsUpdate = true;
+  });
   return { geometry: g, poses, steps };
 }
+export type Carved = ReturnType<typeof carve>;
 
 /**
  * A long skirt and the back of a cloak give way to the legs: what the shader
@@ -335,13 +366,49 @@ function packed(n: Vector3) {
   return put(x) * 1024 + put(y);
 }
 
-function material(poses: DataTexture, has: boolean[]) {
-  const starts = POSES.map((_, i) =>
-    POSES.slice(0, i).reduce((s, [, n], k) => s + (has[k] ? n : 0), 0),
+/**
+ * How a figure moves: GLSL that sets `bAt` and `bNormal`, in the body's own
+ * frame, from the rows of poses (`bRow`, `bUp`) and the instance's numbers.
+ */
+export type Stage = {
+  key: string;
+  declare?: string;
+  pose: string;
+  uniforms?: Record<string, { value: unknown }>;
+};
+
+/** A pose at a time, and the next of its clip after it, round and round. */
+export function playing(counts: readonly number[], starts: number[]): Stage {
+  const n = counts.length;
+  return {
+    key: `${counts.join()} ${starts.join()}`,
+    pose: `const int bStarts[${n}] = int[${n}](${starts.join(", ")});
+const int bCounts[${n}] = int[${n}](${counts.join(", ")});
+int bStart = bStarts[int(iDo.y + 0.5)];
+int bCount = bCounts[int(iDo.y + 0.5)];
+float bTime = fract(iDo.x) * float(bCount);
+int bFrom = int(bTime) % bCount;
+vec4 bA = bRow(bStart + bFrom);
+vec4 bB = bRow(bStart + (bFrom + 1) % bCount);
+bNormal = mix(bTurned(bA.w), bTurned(bB.w), fract(bTime));
+bAt = mix(bA.xyz, bB.xyz, fract(bTime));`,
+  };
+}
+const inStreet = (kit: Kit) => {
+  const has = posesOf(kit);
+  return playing(
+    POSES.map(([, n]) => n),
+    POSES.map((_, i) =>
+      POSES.slice(0, i).reduce((s, [, n], k) => s + (has[k] ? n : 0), 0),
+    ),
   );
+};
+
+function material(poses: DataTexture, stage: Stage) {
   const m = new MeshStandardMaterial({ roughness: 0.92, side: DoubleSide });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.bPoses = { value: poses };
+    Object.assign(shader.uniforms, stage.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -369,27 +436,24 @@ vec3 bTurned(float packedUp) {
   if (v.z < 0.0) v.xy = (1.0 - abs(v.yx)) * vec2(v.x < 0.0 ? -1.0 : 1.0, v.y < 0.0 ? -1.0 : 1.0);
   return normalize(v);
 }
-bool bHas(float mark) { return mod(floor(iCloak.w / mark), 2.0) > 0.5; }`,
+vec4 bRow(int row) { return texelFetch(bPoses, ivec2(gl_VertexID, row), 0); }
+bool bHas(float mark) { return mod(floor(iCloak.w / mark), 2.0) > 0.5; }
+${stage.declare ?? ""}`,
       )
       .replace(
         "#include <beginnormal_vertex>",
-        `const int bStarts[6] = int[6](${starts.join(", ")});
-const int bCounts[6] = int[6](${POSES.map(([, n]) => n).join(", ")});
-int bStart = bStarts[int(iDo.y + 0.5)];
-int bCount = bCounts[int(iDo.y + 0.5)];
-float bTime = fract(iDo.x) * float(bCount);
-int bFrom = int(bTime) % bCount;
-vec4 bA = texelFetch(bPoses, ivec2(gl_VertexID, bStart + bFrom), 0);
-vec4 bB = texelFetch(bPoses, ivec2(gl_VertexID, bStart + (bFrom + 1) % bCount), 0);
-float bMix = fract(bTime);
+        `vec3 bAt;
+vec3 bNormal;
+{
+${stage.pose}
+}
 float bCos = cos(iAt.w);
 float bSin = sin(iAt.w);
-vec3 bNormal = mix(bTurned(bA.w), bTurned(bB.w), bMix);
 vec3 objectNormal = vec3(bNormal.x * bCos + bNormal.z * bSin, bNormal.y, bNormal.z * bCos - bNormal.x * bSin);`,
       )
       .replace(
         "#include <begin_vertex>",
-        `vec3 bAt = mix(bA.xyz, bB.xyz, bMix) * vec3(iDo.z, iDo.w, iDo.z);
+        `bAt *= vec3(iDo.z, iDo.w, iDo.z);
 float part = aWhat.x;
 bool hidden = (part > 2.5 && part < 3.5 && !bHas(1.0)) || (part > 3.5 && part < 4.5 && !bHas(2.0))
   || (part > 4.5 && part < 5.5 && !bHas(8.0)) || (part > 5.5 && !bHas(16.0));
@@ -458,7 +522,7 @@ if (bWhat.x < 0.5) {
 }`,
       );
   };
-  m.customProgramCacheKey = () => `bystanders ${starts.join()}`;
+  m.customProgramCacheKey = () => `bystanders ${stage.key}`;
   return m;
 }
 
@@ -466,14 +530,37 @@ if (bWhat.x < 0.5) {
 export type Appearance = Float32Array;
 export const appearance = () => new Float32Array(LOOKS);
 
+/** Someone's look as those numbers, with a felt cap (0) or a straw hat (1). */
+export function numbersOf(look: Look, hat = -1): Appearance {
+  const out = appearance();
+  const skin = TONES[look.skin] ?? TONES[1];
+  look.cloth.toArray(out, 0);
+  out[3] = TRIM[look.trim ?? "plain"];
+  look.cloak?.toArray(out, 4);
+  out[7] =
+    (look.cloak ? WEARS.cloak : 0) +
+    (look.veil ? WEARS.veil : 0) +
+    (look.beard ? WEARS.beard : 0) +
+    (hat === 0 ? WEARS.cap : hat === 1 ? WEARS.straw : 0) +
+    (look.shoes === "boots" ? WEARS.boots : 0);
+  skin.toArray(out, 8);
+  // As dark as the texture of the full bodies' hair leaves it.
+  ink.set(look.hairColor).multiplyScalar(0.42).toArray(out, 12);
+  (look.dye ?? UNDYED).toArray(out, 16);
+  return out;
+}
+const TRIM = { plain: 0, stripes: 1, roundels: 2, bands: 3 };
+const TONES = SKIN_TONES.map((c) => new Color(c));
+const UNDYED = new Color("#7a2f24");
+const ink = new Color();
+
 /** All of one kind of body, drawn together; `most` at a time. */
 export function bystanders(
   kit: Kit,
-  sources: { part: Part; g: BufferGeometry | null }[],
   most: number,
+  { geometry, poses, steps }: Carved,
+  stage = inStreet(kit),
 ) {
-  const all = sources.flatMap(({ part, g }) => (g ? [{ part, g }] : []));
-  const { geometry, poses, steps } = carve(kit, all);
   const g = new InstancedBufferGeometry();
   g.setIndex(geometry.index);
   for (const [name, at] of Object.entries(geometry.attributes))
@@ -488,7 +575,7 @@ export function bystanders(
     return at;
   });
   g.instanceCount = 0;
-  const mesh = new Mesh(g, material(poses, posesOf(kit)));
+  const mesh = new Mesh(g, material(poses, stage));
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   mesh.raycast = () => {};
@@ -496,12 +583,7 @@ export function bystanders(
   return {
     mesh,
     /** What is still to be done before they can be shown, a pose at a time. */
-    steps: [
-      ...steps,
-      () => {
-        poses.needsUpdate = true;
-      },
-    ],
+    steps,
     begin() {
       n = 0;
     },
@@ -512,7 +594,8 @@ export function bystanders(
       z: number,
       yaw: number,
       phase: number,
-      doing: Doing,
+      /** Which of the stage's doings; in the street, a `Doing`. */
+      doing: number,
       broad: number,
       tall: number,
       look: Appearance,
@@ -520,8 +603,10 @@ export function bystanders(
       if (n >= most) return;
       rows[0].setXYZW(n, x, y, z, yaw);
       rows[1].setXYZW(n, phase, doing, broad, tall);
-      for (let r = 0; r < LOOKS / 4; r++)
-        rows[r + 2].array.set(look.subarray(r * 4, r * 4 + 4), n * 4);
+      for (let r = 0; r < LOOKS / 4; r++) {
+        const { array } = rows[r + 2];
+        for (let k = 0; k < 4; k++) array[n * 4 + k] = look[r * 4 + k];
+      }
       n++;
     },
     end() {

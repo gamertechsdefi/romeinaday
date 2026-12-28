@@ -24,6 +24,7 @@ import { CHILD_MARKS, HEAD, makeChild } from "./child";
 import { cutCloak } from "./cloak";
 import {
   eyes,
+  type Guards,
   garment,
   type Legs,
   locks,
@@ -137,6 +138,8 @@ export type Kit = {
   mane: MeshStandardMaterial | null;
   /** Everything on the head by name, before a face is given to it. */
   parts: Map<string, BufferGeometry>;
+  /** A loincloth and a charioteer's straps, for those who wear them. */
+  extras: Record<"wrap" | "straps", () => BufferGeometry> | null;
   /** What is made when first asked for. */
   make: Record<string, () => BufferGeometry | null>;
   /** The cloak, a little at a time. */
@@ -188,6 +191,7 @@ function kitOf(
       : {
           tunic: null,
           measure: { base: 0, height: 1 },
+          extras: null,
         }),
     stature: body?.geometry.boundingBox?.max.y ?? 1,
     head: { at: at("Head"), scale: child ? HEAD : 1 },
@@ -215,6 +219,7 @@ function kitOf(
     while (!cut.done) cut = work.next();
     return cut.value;
   };
+  if (sex === "male" && !child) Object.assign(kit.make, kit.extras);
   const riding = (g: BufferGeometry) => ride(g, kit.bones.indexOf("Head"));
   const from = (name: string, to: (g: BufferGeometry) => BufferGeometry) => {
     const g = part(kit, name);
@@ -351,7 +356,7 @@ export function prepare(all: Kit[], first: (() => unknown)[] = []) {
 }
 
 /** What is the same whatever the face. */
-const UNFACED = new Set(["cloak", "veil"]);
+const UNFACED = new Set(["cloak", "veil", "wrap", "straps"]);
 
 /** A part as someone with a certain face has it. */
 function partOf(kit: Kit, name: string, face: number): BufferGeometry | null {
@@ -504,6 +509,12 @@ export type Look = {
   age?: number;
   /** No tunic: just the loincloth (a gladiator in training). */
   bare?: boolean;
+  /** Over that, a loincloth of this colour, with a broad belt. */
+  wrap?: Color;
+  /** A padded sleeve on an arm, and shin guards. */
+  guards?: Guards;
+  /** Strapped up in leather, over the tunic (a charioteer). */
+  straps?: boolean;
   /** How the clothes are trimmed, and in what colour: striped in red, if unsaid. */
   trim?: Trim;
   dye?: Color;
@@ -568,7 +579,15 @@ function shared<T extends Material>(key: string, make: () => T) {
 }
 
 /** What is put on a body, each a mesh of its own on the body's bones. */
-const WORN = ["tunic", "cloak", "veil", "hair", "beard"] as const;
+const WORN = [
+  "tunic",
+  "cloak",
+  "veil",
+  "hair",
+  "beard",
+  "wrap",
+  "straps",
+] as const;
 
 /**
  * A new copy of the kit's body, dressed. Its materials are shared with every
@@ -637,7 +656,7 @@ export function restyle(model: Object3D, look: Look) {
         flush: kit.child ? 1 : 0,
       };
       m.material = shared(
-        `skin:${bare.uuid}:${look.skin}:${shoes}:${kit.child}:${wear.stubble}:${wear.age}`,
+        `skin:${bare.uuid}:${look.skin}:${shoes}:${kit.child}:${wear.stubble}:${wear.age}:${guardsKey(look)}`,
         () => {
           const tone = new Color(SKIN_TONES[look.skin] ?? SKIN_TONES[1]);
           const tint = new Color(
@@ -653,6 +672,8 @@ export function restyle(model: Object3D, look: Look) {
             kit.measure,
             kit.head,
             wear,
+            look.guards,
+            look.wrap,
           );
         },
       );
@@ -662,6 +683,10 @@ export function restyle(model: Object3D, look: Look) {
           look.cloth,
           kit.sex === "female" ? kit.legs : undefined,
         );
+    } else if (m.name === "wrap" || m.name === "straps") {
+      const cloth = m.name === "wrap" ? look.wrap : look.straps && look.cloth;
+      if (!cloth) m.visible = false;
+      else if (put(m, part(kit, m.name))) m.material = woven(cloth);
     } else if (m.name === "cloak" || m.name === "veil") {
       const { cloak } = look;
       const on = !look.bare && !!cloak && (m.name === "cloak" || !!look.veil);
@@ -692,6 +717,9 @@ export function restyle(model: Object3D, look: Look) {
     }
   }
 }
+
+const guardsKey = ({ guards: g, wrap }: Look) =>
+  `${wrap?.getHexString()}:${g && [g.arm, g.left, g.right, g.metal].join()}`;
 
 /** Set whether a dressed body's meshes are culled by the camera's view. */
 export function cullable(model: Object3D, on: boolean) {

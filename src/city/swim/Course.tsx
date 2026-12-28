@@ -18,6 +18,7 @@ import {
 import Stands from "../arena/Stands";
 import {
   CLOTHES,
+  FEET_FORWARD,
   type Sitter,
   shuffle,
   sitter,
@@ -153,12 +154,12 @@ function build(walk: Walk) {
       const cloth = CLOTHES[1 + (r % 3)];
       seats.push(
         sitter(
-          v * side,
-          top,
-          u,
-          (roll() - 0.5) * 0.6,
-          0.9 + roll() * 0.2,
+          { x: v * side, y: top, z: u },
+          0,
+          { fore: STEPS.deep / 2 + FEET_FORWARD, drop: STEPS.high },
           cloth[Math.floor(roll() * cloth.length)],
+          0.4,
+          roll,
         ),
       );
     }

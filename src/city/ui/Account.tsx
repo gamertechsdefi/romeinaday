@@ -255,6 +255,7 @@ export default function Account() {
 /** On the front page: who is signed in, or the way to do so. */
 export function AccountLine() {
   const username = useLife((s) => s.username);
+  const unsaved = useLife((s) => s.life !== null && s.username === null);
   return (
     <p className="mt-2 text-center text-xs text-[var(--ink-soft)]">
       {username ? (
@@ -270,13 +271,27 @@ export function AccountLine() {
         </>
       ) : (
         <>
-          Saved a life before?{" "}
+          {unsaved ? (
+            <>
+              This life is only on this device.{" "}
+              <button
+                type="button"
+                className={quiet}
+                onClick={() => lifeActions.showAccount("save")}
+              >
+                Save it
+              </button>{" "}
+              or{" "}
+            </>
+          ) : (
+            "Saved a life before? "
+          )}
           <button
             type="button"
             className={quiet}
             onClick={() => lifeActions.showAccount("signIn")}
           >
-            Sign in
+            {unsaved ? "sign in to another" : "Sign in"}
           </button>
         </>
       )}

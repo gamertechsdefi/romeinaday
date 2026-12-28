@@ -13,6 +13,7 @@ import {
   Group,
   IcosahedronGeometry,
   InstancedMesh,
+  LatheGeometry,
   LineBasicMaterial,
   LineSegments,
   Matrix4,
@@ -20,8 +21,8 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   Quaternion,
-  SphereGeometry,
   TorusGeometry,
+  Vector2,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -29,6 +30,7 @@ import { aim, type Body, blend, makeBody, piece } from "../arena/performer";
 import Stands from "../arena/Stands";
 import {
   CLOTHES,
+  FEET_FORWARD,
   type Sitter,
   shuffle,
   sitter,
@@ -103,8 +105,17 @@ function circusSeats() {
         roll() < 0.5
           ? COLOURS[block]
           : plain[Math.floor(roll() * plain.length)];
-      const size = 0.9 + roll() * 0.2;
-      all.push(sitter(x, row.y, z, yaw + (roll() - 0.5) * 0.6, size, c));
+      all.push(
+        sitter(
+          { x, y: row.y, z },
+          yaw,
+          { fore: 0.45 * row.depth + FEET_FORWARD, drop: row.rise },
+          c,
+          // Here men and women sat together.
+          0.4,
+          roll,
+        ),
+      );
     }
   }
   return shuffle(all, roll).slice(0, FANS);
@@ -113,7 +124,11 @@ function circusSeats() {
 /* ------------------------------------------------------------- the chariot */
 
 const WOOD = new MeshStandardMaterial({ color: "#6d4a2c", roughness: 0.85 });
-const LEATHER = new MeshStandardMaterial({ color: "#3b2618", roughness: 0.7 });
+const LEATHER = new MeshStandardMaterial({
+  color: "#3b2618",
+  roughness: 0.7,
+  side: DoubleSide,
+});
 const REINS = new LineBasicMaterial({ color: "#2b1c12" });
 
 const WHEEL = 0.4;
@@ -134,6 +149,33 @@ const wheelShape = () =>
         .toNonIndexed(),
     ),
   ]);
+
+/** Padded leather, close to the skull, down over the ears and the nape. */
+const CAP = (() => {
+  const g = new LatheGeometry(
+    [
+      [0.119, -0.05],
+      [0.127, -0.046],
+      [0.125, 0.02],
+      [0.128, 0.032],
+      [0.128, 0.044],
+      [0.121, 0.056],
+      [0.1, 0.105],
+      [0.06, 0.137],
+      [0.001, 0.147],
+    ].map(([x, y]) => new Vector2(x, y)),
+    28,
+  ).scale(1, 1, 1.14);
+  const p = g.attributes.position;
+  // Cut away over the face.
+  for (let i = 0; i < p.count; i++) {
+    const front = Math.max(0, p.getZ(i) / Math.hypot(p.getX(i), p.getZ(i)));
+    if (p.getY(i) < 0.032)
+      p.setY(i, p.getY(i) + (0.032 - p.getY(i)) * Math.min(1, front * 2.2));
+  }
+  g.computeVertexNormals();
+  return g;
+})();
 
 type Team = {
   root: Group;
@@ -230,6 +272,8 @@ function makeTeam(i: number, driver: Body): Team {
   // The driver: a tunic in the team's colour, and a leather cap.
   restyle(driver.model.children[0], {
     cloth: new Color(TEAMS[i].color),
+    trim: "plain",
+    straps: true,
     skin: 1 + (i % 4),
     face: (i * 5 + 1) % 6,
     stubble: 0.4,
@@ -237,19 +281,7 @@ function makeTeam(i: number, driver: Body): Team {
     hairColor: "#2b1d14",
     beard: false,
   });
-  driver.helmet.add(
-    piece(
-      new SphereGeometry(0.135, 14, 10, 0, Math.PI * 2, 0, 1.7).scale(
-        0.95,
-        1.1,
-        1.1,
-      ),
-      LEATHER,
-      0,
-      0.03,
-      -0.01,
-    ),
-  );
+  driver.helmet.add(piece(CAP, LEATHER, 0, 0, -0.012));
   root.add(driver.model);
   return { root, car, wheels, driver };
 }

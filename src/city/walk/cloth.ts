@@ -291,6 +291,97 @@ export type Wear = {
   flush: number;
 };
 
+/** What a fighter has on arms and legs, drawn on the body itself. */
+export type Guards = {
+  /** The arm in a quilted sleeve bound with straps (manica). */
+  arm?: "l" | "r";
+  /** How high the shin guards come, as a share of height; 0 for none. */
+  left?: number;
+  right?: number;
+  metal?: "bronze" | "iron";
+};
+
+/** The skin's shader, with guards and with linen for the body's own shorts. */
+function guarded(
+  shader: { vertexShader: string; fragmentShader: string },
+  uniforms: string,
+) {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", `#include <common>\n${uniforms}`)
+    .replace(
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+kFore = objectNormal.z;`,
+    )
+    .replace(
+      "#include <skinning_vertex>",
+      `{
+  float sleeve = kSleeve(kAt);
+  float shin = kShin(kAt);
+  float quilt = abs(sin(abs(kAt.x) * 130.0));
+  transformed += objectNormal * kBody.y * (sleeve * (0.0095 + 0.003 * quilt + kBody.z)
+    + shin * (0.005 + 0.004 * smoothstep(-0.2, 0.3, objectNormal.z)));
+}
+#include <skinning_vertex>`,
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      "#include <common>",
+      `#include <common>
+${uniforms}
+float kMetal;`,
+    )
+    .replace(
+      "#include <roughnessmap_fragment>",
+      `kMetal = 0.0;
+{
+  // The body comes in dark shorts: under a loincloth they are linen too.
+  float hips = smoothstep(0.36, 0.38, kAt.y) * (1.0 - smoothstep(0.62, 0.64, kAt.y)) * (1.0 - step(0.13, abs(kAt.x)));
+  float dark = smoothstep(0.85, 1.1, diffuseColor.b / max(diffuseColor.r, 0.004));
+  diffuseColor.rgb = mix(diffuseColor.rgb, kLinen * 0.6, hips * dark);
+  float sleeve = kSleeve(kAt);
+  if (sleeve > 0.5) {
+    float along = abs(kAt.x) * 130.0 / 3.14159;
+    float seam = abs(fract(along) - 0.5) * 2.0;
+    float strap = step(0.5, fract(along / 3.0)) * step(fract(along / 3.0), 0.68);
+    vec3 pad = vec3(0.56, 0.45, 0.3) * (1.0 - 0.55 * smoothstep(0.6, 1.0, seam));
+    diffuseColor.rgb = mix(pad, vec3(0.12, 0.06, 0.03), strap);
+    kHide = 1.0;
+  }
+  float shin = kShin(kAt);
+  if (shin > 0.5) {
+    float plate = smoothstep(-0.3, -0.22, kFore);
+    float top = kAt.x > 0.0 ? kGuard.y : kGuard.z;
+    float rim = max(1.0 - smoothstep(0.004, 0.006, abs(kAt.y - top + 0.007)), 1.0 - smoothstep(0.004, 0.006, abs(kAt.y - 0.057)));
+    vec3 metal = kGuard.w > 0.5 ? vec3(0.42, 0.43, 0.42) : vec3(0.48, 0.24, 0.045);
+    float tie = 1.0 - smoothstep(0.004, 0.006, abs(abs(kAt.y - 0.15) - 0.045));
+    vec3 pad = mix(vec3(0.5, 0.4, 0.27), vec3(0.1, 0.05, 0.03), tie);
+    diffuseColor.rgb = mix(pad, metal * (1.0 - 0.45 * rim), plate);
+    kMetal = plate;
+    kHide = 1.0;
+  }
+}
+#include <roughnessmap_fragment>`,
+    )
+    .replace(
+      "#include <metalnessmap_fragment>",
+      `#include <metalnessmap_fragment>
+metalnessFactor = mix(metalnessFactor, 0.7, kMetal);
+roughnessFactor = mix(roughnessFactor, 0.36, kMetal);`,
+    );
+}
+const GUARDED = `uniform vec4 kGuard;
+uniform vec3 kLinen;
+varying float kFore;
+float kSleeve(vec3 at) {
+  float out_ = at.x * kGuard.x;
+  return smoothstep(0.118, 0.13, out_) * (1.0 - smoothstep(0.374, 0.382, out_));
+}
+float kShin(vec3 at) {
+  float top = at.x > 0.0 ? kGuard.y : kGuard.z;
+  return smoothstep(0.05, 0.054, at.y) * (1.0 - smoothstep(top - 0.004, top, at.y)) * (1.0 - step(0.2, abs(at.x)));
+}`;
+
 /**
  * Skin for a body whose own material is `bare`. The bodies come built like
  * heroes: `slim` draws in the arms, neck and legs to those of people who
@@ -304,6 +395,8 @@ export function skin(
   measure: Measure,
   head: Head,
   wear: Wear,
+  guards?: Guards,
+  linen?: Color,
 ) {
   const m = bare.clone();
   m.color.copy(tint);
@@ -313,6 +406,15 @@ export function skin(
     kShoes: { value: shoes === "boots" ? 2 : shoes === "sandals" ? 1 : 0 },
     kHead: { value: [...head.at.toArray(), head.scale] },
     kWear: { value: [wear.stubble, wear.age, wear.flush] },
+    kGuard: {
+      value: [
+        guards?.arm === "r" ? -1 : guards?.arm === "l" ? 1 : 0,
+        guards?.left ?? 0,
+        guards?.right ?? 0,
+        guards?.metal === "iron" ? 1 : 0,
+      ],
+    },
+    kLinen: { value: linen ?? tint },
   };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -408,7 +510,8 @@ if (kShoes > 0.5 && kAt.y < 0.14) {
   reflectedLight.indirectDiffuse *= 1.0 + vec3(0.55, 0.24, 0.14) * edge * edge * (1.0 - kHide);
 }`,
       );
+    if (linen) guarded(shader, GUARDED);
   };
-  m.customProgramCacheKey = () => "skin";
+  m.customProgramCacheKey = () => (linen ? "skin guarded" : "skin");
   return m;
 }

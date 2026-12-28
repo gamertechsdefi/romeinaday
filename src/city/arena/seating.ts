@@ -1,5 +1,5 @@
 /** Who sits where in the stands, and in what: read by Stands.tsx. */
-import { Color, Matrix4, Quaternion, Vector3 } from "three";
+import { Color } from "three";
 import {
   ellipseNormal,
   ellipsePoint,
@@ -12,16 +12,28 @@ import { ARENA_BOX, taken } from "../xeus/place";
 
 /** What each rank wore: togas below, plain wool above, women at the top. */
 export const CLOTHES = [
-  ["#efe8da", "#f4efe4", "#e6dcc8", "#e9dfd0", "#d9c2b0"],
-  ["#e8dfcc", "#ddd0b6", "#efe8da", "#c9b68f"],
-  ["#b89f77", "#a68a62", "#8d6e4c", "#c9b68f", "#9c5a43"],
-  ["#7d644a", "#6b7f86", "#9c4a36", "#b08a3e", "#8d6e4c", "#5f6b4a"],
+  ["#ddd5c4", "#e2dccf", "#d3c8b1", "#d8ccb8", "#c9ab98", "#b8a68a"],
+  ["#d3c8b1", "#c4b595", "#d9d0bd", "#b29c74", "#9a6a52", "#8b9590"],
+  ["#a68e68", "#957c58", "#7f6345", "#b39f7a", "#8c4f3b", "#6f7a62"],
+  ["#73593f", "#5f747d", "#8c4331", "#a07d38", "#7f6345", "#556043", "#a8705f"],
 ].map((row) => row.map((c) => new Color(c)));
 
 const MOST = 18_000;
+/** Feet a little before the riser, on the row below (as in walk/seats.ts). */
+export const FEET_FORWARD = 0.18;
 
-/** Someone in the stands: where, and what they wear. */
-export type Sitter = { m: Matrix4; c: Color };
+/** Someone in the stands: where their feet are, and what they wear. */
+export type Sitter = {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  size: number;
+  c: Color;
+  female: boolean;
+  /** All else about them follows from this. */
+  seed: number;
+};
 
 /** The same rolls of the dice on every visit. */
 export function steady(seed: number) {
@@ -32,22 +44,28 @@ export function steady(seed: number) {
   };
 }
 
-const up = new Vector3(0, 1, 0);
+/** How the feet reach the step below, from the middle of the seat. */
+export type Step = { fore: number; drop: number };
+
+/** Someone on the seat at (x, y, z), whose row faces `faces`. */
 export function sitter(
-  x: number,
-  y: number,
-  z: number,
-  yaw: number,
-  size: number,
+  { x, y, z }: { x: number; y: number; z: number },
+  faces: number,
+  { fore, drop }: Step,
   c: Color,
+  women: number,
+  roll: () => number,
 ): Sitter {
+  const female = roll() < women;
   return {
-    m: new Matrix4().compose(
-      new Vector3(x, y, z),
-      new Quaternion().setFromAxisAngle(up, yaw),
-      new Vector3(size, size, size),
-    ),
+    x: x + Math.sin(faces) * fore,
+    y: y - drop,
+    z: z + Math.cos(faces) * fore,
+    yaw: faces + (roll() - 0.5) * 0.5,
+    size: (female ? 0.9 : 0.96) + roll() * 0.08,
     c,
+    female,
+    seed: roll() * 1000,
   };
 }
 
@@ -79,16 +97,15 @@ export function colosseumSeats() {
         const [x, z] = ellipsePoint(t, o);
         if (taken(ARENA_BOX, x, z)) continue;
         const [nx, nz] = ellipseNormal(t);
-        const size = 0.9 + roll() * 0.2;
-        const yaw = Math.atan2(-nx, -nz) + (roll() - 0.5) * 0.7;
         all.push(
           sitter(
-            x,
-            tier.y0 + i * rise,
-            z,
-            yaw,
-            size,
+            { x, y: tier.y0 + i * rise, z },
+            Math.atan2(-nx, -nz),
+            { fore: 0.45 * depth + FEET_FORWARD, drop: rise },
             CLOTHES[k][Math.floor(roll() * CLOTHES[k].length)],
+            // By law the women sat at the top.
+            [0.04, 0.08, 0.12, 0.7][k],
+            roll,
           ),
         );
       }

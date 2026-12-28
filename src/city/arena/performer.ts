@@ -61,6 +61,8 @@ export type Body = {
   weapon: Group;
   helmet: Group;
   shield: Group;
+  /** On the left shoulder, riding the upper arm. */
+  shoulder: Group;
   /** Who is dressed in it. */
   as: unknown;
 };
@@ -94,6 +96,8 @@ export function makeBody(kit: Kit): Body {
   bone.hand_r.add(hand);
   const head = new Group();
   carry(figure, "Head", head, new Vector3(0, 0.1, 0.025));
+  const shoulder = new Group();
+  carry(figure, "upperarm_l", shoulder, new Vector3(-0.005, 0.012, 0));
   const arm = new Group();
   model.add(arm);
   cullable(model, false);
@@ -107,6 +111,7 @@ export function makeBody(kit: Kit): Body {
     weapon: hand,
     helmet: head,
     shield: arm,
+    shoulder,
     as: null,
   };
 }

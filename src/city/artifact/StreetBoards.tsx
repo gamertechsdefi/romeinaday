@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Walk } from "../walk/physics";
@@ -33,6 +34,10 @@ const HERE: Partial<Record<HoardingSlot, Sight>> = {
   "circus-gate": "circus",
   baths: "baths",
   swim: "swim",
+  pantheon: "pantheon",
+  gladiators: "ludus",
+  balloon: "balloon",
+  markets: "markets",
 };
 
 const { w: W, h: H, y: Y, deep: DEEP } = PICTURE;
@@ -86,12 +91,17 @@ function build() {
     HoardingSlot,
     { board: Board; hung: ReturnType<typeof hangAds> | null; nearest: number }
   >();
+  /** The posters, painted once for all the boards. */
+  const painted = new Map<() => Texture, Texture>();
   const stands = HOARDINGS.map((at) => {
     let slot = slots.get(at.slot);
     if (!slot) {
-      const blanks = (Object.keys(WIDE_POSTERS) as Sight[])
+      const all = (Object.keys(WIDE_POSTERS) as Sight[])
         .filter((s) => s !== HERE[at.slot])
         .map((s) => WIDE_POSTERS[s]);
+      // Each begins with another, or a whole street would show the same.
+      const first = (slots.size * 3) % all.length;
+      const blanks = [...all.slice(first), ...all.slice(0, first)];
       slot = {
         // Unlit, like the others: readable whichever way the sun stands.
         board: {
@@ -129,10 +139,12 @@ function build() {
       s.hung = null;
       s.board.mat.dispose();
     }
+    for (const t of painted.values()) t.dispose();
+    painted.clear();
     for (const g of [timber, ridge, picture, corner]) g.dispose();
     for (const m of [wood, tile, label, tex]) m.dispose();
   };
-  return { root, slots, stands, dispose };
+  return { root, slots, stands, painted, dispose };
 }
 
 /** The boards about the city: see hoardings.ts for where. */
@@ -172,7 +184,7 @@ export default function StreetBoards({ walk }: { walk: Walk }) {
     for (const [id, s] of made.slots) {
       if (!s.hung && s.nearest < SHOW) {
         s.board.mark.visible = false;
-        s.hung = hangAds(new Map([[id, s.board]]));
+        s.hung = hangAds(new Map([[id, s.board]]), made.painted);
       } else if (s.hung && s.nearest > FAR) {
         s.hung.dispose();
         s.hung = null;
