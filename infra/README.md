@@ -1,6 +1,6 @@
 # Putting the game server online
 
-The website and the game server are hosted separately. This sets up the game server on AWS from the browser, with nothing to install: one container on Fargate, a load balancer for HTTPS, and a PostgreSQL database with a week of daily backups.
+The website and the game server are hosted separately. This sets up the game server on AWS from the browser, with nothing to install: one container on Fargate, a load balancer for HTTPS, and a PostgreSQL database with daily backups.
 
 You need an AWS account, a domain name whose DNS you can edit, and this repository on GitHub. Pick an AWS region near most of your players (top right of the AWS console) and stay in it for every step.
 
@@ -22,8 +22,11 @@ The steps use `game.example.com` for the game server's address and `https://exam
    - **SiteOrigins**: every address the website opens on, starting with `https://` and with no slash at the end, separated by commas: `https://example.com,https://www.example.com`.
    - **ServerCount**: leave **0**. There is no server to run yet.
    - **CreateGitHubProvider**: `yes`, unless IAM → Identity providers already lists `token.actions.githubusercontent.com`.
+   - **BackupDays**: leave **1** on AWS's free plan, which refuses a week of backups. On a paid plan, use **7**.
 3. Tick the box that lets it create IAM resources, and submit. The database takes most of the 10 to 15 minutes.
 4. Open the stack's **Outputs** tab: the next steps use the three values there.
+
+If it fails and the stack says `ROLLBACK_COMPLETE`, it can't be updated: delete it, then create it again.
 
 ## 3. The address
 

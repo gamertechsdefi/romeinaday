@@ -31,6 +31,13 @@ Parameters:
   DatabaseClass:
     Type: String
     Default: db.t4g.micro
+  BackupDays:
+    Type: Number
+    Default: 1
+    # Never 0: that would turn the daily backups off.
+    MinValue: 1
+    MaxValue: 35
+    Description: Days of database backups to keep. AWS's free plan refuses 7; on a paid plan, use 7.
 
 Conditions:
   NewGitHubProvider: !Equals [!Ref CreateGitHubProvider, "yes"]
@@ -158,7 +165,7 @@ Resources:
       MaxAllocatedStorage: 100
       StorageType: gp3
       StorageEncrypted: true
-      BackupRetentionPeriod: 7
+      BackupRetentionPeriod: !Ref BackupDays
       DeletionProtection: true
       PubliclyAccessible: false
       DBSubnetGroupName: !Ref DatabaseSubnets
