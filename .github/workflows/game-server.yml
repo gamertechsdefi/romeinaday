@@ -36,6 +36,8 @@ jobs:
           IMAGE: ${{ steps.ecr.outputs.registry }}/roma-game
         run: |
           docker build -f server/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          # Node starts in it, and can read the database's certificates.
+          docker run --rm "$IMAGE:$GITHUB_SHA" node -e 'require("fs").readFileSync(process.env.NODE_EXTRA_CA_CERTS)'
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
       - name: Restart the server on it

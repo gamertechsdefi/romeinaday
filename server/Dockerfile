@@ -13,9 +13,11 @@ RUN pnpm server:build
 FROM node:22-slim
 WORKDIR /app
 ENV NODE_ENV=production
-# Amazon's certificates, to check that the database is the real one.
-ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/rds.pem
-ENV NODE_EXTRA_CA_CERTS=/etc/ssl/rds.pem
+# Amazon's certificates, to check that the database is the real one. In /app,
+# which exists: --chmod also applies to folders ADD has to make, and a folder
+# with 644 can't be opened by the node user.
+ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /app/rds.pem
+ENV NODE_EXTRA_CA_CERTS=/app/rds.pem
 COPY --from=build /app/server/dist/index.mjs ./index.mjs
 USER node
 EXPOSE 3124
