@@ -37,6 +37,8 @@ Where your domain's DNS is managed, add a CNAME record: `game` → the **Balance
 1. Push this code to `main` on GitHub.
 2. GitHub → the repository → **Settings** → **Secrets and variables** → **Actions** → **Variables** tab. Add `AWS_ROLE_ARN` (the **DeployRoleArn** output) and `AWS_REGION` (the **Region** output). Neither is a password.
 3. GitHub → **Actions** → **Game server** → **Run workflow**. It builds the server and stores it in AWS.
+
+   If it fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity`, open its step **Show the stack's GitHubRepo value**, copy the value it prints, put it in the stack's **GitHubRepo** (CloudFormation → **Update** → use the existing template), and run the workflow again. Repositories created, renamed or moved after 15 July 2026 have ID numbers in it.
 4. CloudFormation → the `roma` stack → **Update** → use the existing template → set **ServerCount** to **1** → submit. This starts it.
 5. Open `https://game.example.com/health`. It should say `ok`.
 

@@ -22,7 +22,7 @@ Parameters:
   GitHubRepo:
     Type: String
     Default: gamertechsdefi/romeinaday
-    Description: The repository allowed to deploy, from its main branch.
+    Description: The repository allowed to deploy, from its main branch, as the Game server workflow prints it. Newer ones have IDs, e.g. owner@123/repo@456.
   CreateGitHubProvider:
     Type: String
     Default: "yes"
